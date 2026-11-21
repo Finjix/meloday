@@ -378,7 +378,7 @@ export function canReadMedia(id: string, userId: string | null): boolean {
   return Boolean(row?.allowed);
 }
 
-export function getDiaryEntries(userId: string): DiaryEntry[] {
+export function getDiaryEntries(userId: string, limit = -1): DiaryEntry[] {
   const rows = getDb().prepare(`
     SELECT d.id AS entry_id, d.generation_id, d.title, d.summary, d.body, d.music_direction_json,
       d.audio_asset_id, d.cover_asset_id, d.photo_asset_id, d.created_at, d.updated_at, p.published_at,
@@ -387,8 +387,8 @@ export function getDiaryEntries(userId: string): DiaryEntry[] {
     FROM diary_entries d
     LEFT JOIN community_posts p ON p.entry_id = d.id
     JOIN generation_jobs g ON g.id = d.generation_id
-    WHERE d.user_id = ? ORDER BY d.created_at DESC
-  `).all(userId) as DiaryRow[];
+    WHERE d.user_id = ? ORDER BY d.created_at DESC LIMIT ?
+  `).all(userId, limit) as DiaryRow[];
   return rows.map((row) => ({
     id: row.entry_id,
     generationId: row.generation_id,

@@ -2,6 +2,7 @@
 
 import { useEffect, useId } from "react";
 import { createPortal } from "react-dom";
+import { AppIcon } from "./AppIcon";
 
 const products = [
   { name: "30篇", price: "9元", description: "增加 30 篇日记容量" },
@@ -28,9 +29,9 @@ export function PurchaseDialog({ onClose }: { onClose: () => void }) {
 
   return createPortal(<div className="purchase-backdrop" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={onClose}>
     <section className="purchase-dialog" onClick={(event) => event.stopPropagation()}>
-      <button type="button" className="shared-diary-close" onClick={onClose} aria-label="关闭购买页面">×</button>
-      <span className="eyebrow">Meloday</span><h2 id={titleId}>选择你的空间</h2><p>把更多值得留下的日子，慢慢收进日记本。</p>
-      <div className="purchase-products">{products.map((product) => <article className="purchase-product" key={product.name}><h3>{product.name}</h3><strong>{product.price}</strong><p>{product.description}</p><button type="button" className="button button-primary">购买</button></article>)}</div>
+      <button type="button" className="shared-diary-close" onClick={onClose} aria-label="关闭扩容方案"><AppIcon name="close" /></button>
+      <h2 id={titleId}>日记扩容</h2><p>购买暂未开放。</p>
+      <div className="purchase-products">{products.map((product) => <article className="purchase-product" key={product.name}><h3>{product.name}</h3><strong>{product.price}</strong><p>{product.description}</p></article>)}</div>
     </section>
   </div>, document.body);
 }

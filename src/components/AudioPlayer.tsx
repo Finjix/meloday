@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { AppIcon } from "./AppIcon";
 
 function formatTime(value: number): string {
   if (!Number.isFinite(value) || value < 0) return "0:00";
@@ -8,7 +9,7 @@ function formatTime(value: number): string {
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
-export function AudioPlayer({ src }: { src: string }) {
+export function AudioPlayer({ src, onEnded }: { src: string; onEnded?: () => void }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -104,9 +105,11 @@ export function AudioPlayer({ src }: { src: string }) {
 
   const progressPercent = duration ? Math.min(100, Math.max(0, currentTime / duration * 100)) : 0;
 
-  return <div className="custom-audio-player">
-    <audio ref={audioRef} className="custom-audio-source" preload="metadata" src={src} />
-    <button type="button" className="custom-audio-play" onClick={() => void togglePlay()} aria-label={playing ? "暂停播放" : "开始播放"}>{playing ? "❚❚" : "▶"}</button>
+  return <div className="custom-audio-player" data-playing={playing}>
+    <audio ref={audioRef} className="custom-audio-source" preload="metadata" src={src} onEnded={onEnded} />
+    <button type="button" className="custom-audio-play" onClick={() => void togglePlay()} aria-label={playing ? "暂停播放" : "开始播放"}>
+      <span className="playback-icon" key={playing ? "pause" : "play"}><AppIcon name={playing ? "pause" : "play"} /></span>
+    </button>
     <span className="custom-audio-time" aria-live="off">{formatTime(currentTime)} / {formatTime(duration)}</span>
     <div className="custom-audio-progress-wrap" role="slider" tabIndex={duration ? 0 : -1} aria-label="调整播放进度" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(currentTime)} aria-valuetext={`${formatTime(currentTime)} / ${formatTime(duration)}`} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp} onClick={handleProgressClick} onKeyDown={handleKeyDown}>
       <div className="custom-audio-track" aria-hidden="true"><span style={{ width: `${progressPercent}%` }} /></div>

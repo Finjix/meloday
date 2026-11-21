@@ -9,6 +9,7 @@ import type { DiaryEntry, DiaryRegeneration, DiaryRevision } from "@/lib/types";
 import { AudioPlayer } from "./AudioPlayer";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ImagePreview } from "./ImagePreview";
+import { AppIcon } from "./AppIcon";
 
 const revisionLabels: Record<DiaryRevision["reason"], string> = {
   edit: "文字或照片修改前", music: "音乐更新前", cover: "封面更新前", restore: "恢复版本前",
@@ -128,36 +129,36 @@ export function DiaryDetail({ id }: { id: string }) {
 
   return <div className="page-scroll detail-page">
     <div className="detail-actions detail-actions-top">
-      <Link href="/diary" className="button button-ghost">← 日记本</Link>
-      <button className="button button-ghost danger-border detail-delete-button" onClick={() => setConfirmOpen(true)} disabled={busy} aria-label="删除这一页" title="删除这一页"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M9 7l1-2h4l1 2m-9 0 1 13h10l1-13" /></svg></button>
-      <button className="button button-primary" onClick={() => void togglePublish()} disabled={busy}>{entry.publishedAt ? "取消分享" : "分享"}</button>
+      <Link href="/diary" className="button button-ghost"><AppIcon name="arrowLeft" />日记本</Link>
+      <button className="button button-ghost danger-border detail-delete-button" onClick={() => setConfirmOpen(true)} disabled={busy} aria-label="删除这一页" title="删除这一页"><AppIcon name="trash" /></button>
+      <button className="button button-primary" onClick={() => void togglePublish()} disabled={busy}><AppIcon name={entry.publishedAt ? "lock" : "share"} />{entry.publishedAt ? "取消分享" : "分享"}</button>
     </div>
     {error && <div className="notice" role="alert">{error}</div>}
     <article className="saved-card">
-      <div className="saved-cover">{cover ? <ImagePreview src={cover} alt="音乐日记封面" className="image-preview-fill"><Image src={cover} alt="音乐日记封面" fill sizes="(max-width: 700px) 310px, 230px" unoptimized /></ImagePreview> : <div className="cover-placeholder">Meloday</div>}</div>
+      <div className="saved-cover">{cover ? <ImagePreview src={cover} alt="音乐日记封面" className="image-preview-fill"><Image src={cover} alt="音乐日记封面" fill sizes="(max-width: 700px) 310px, 300px" unoptimized /></ImagePreview> : <div className="cover-placeholder"><AppIcon name="disc" /></div>}</div>
       <div className="saved-main"><span className="eyebrow">{formatDate(entry.createdAt)}</span><h1>{entry.title}</h1><p className="saved-summary">{entry.summary}</p>{audio && <AudioPlayer src={audio} />}</div>
     </article>
 
     <section className="diary-editor-panel" aria-label="日记正文与编辑">
-      <div className="diary-section-heading"><h2>这一页的故事</h2><button className="button button-ghost" type="button" onClick={() => { setForm({ title: entry.title, summary: entry.summary, body: entry.body }); setEditing(!editing); }} disabled={busy}>{editing ? "取消" : "编辑文字"}</button></div>
+      <div className="diary-section-heading"><h2>日记正文</h2><button className="button button-ghost" type="button" onClick={() => { setForm({ title: entry.title, summary: entry.summary, body: entry.body }); setEditing(!editing); }} disabled={busy}><AppIcon name={editing ? "close" : "edit"} />{editing ? "取消" : "编辑文字"}</button></div>
       {editing ? <form onSubmit={(event) => { event.preventDefault(); void saveText(); }} className="diary-edit-form">
         <label>标题<input value={form.title} maxLength={100} required onChange={(event) => setForm({ ...form, title: event.target.value })} /></label>
         <label>摘要<textarea value={form.summary} maxLength={300} rows={2} onChange={(event) => setForm({ ...form, summary: event.target.value })} /></label>
         <label>正文<textarea value={form.body} maxLength={10000} rows={9} required onChange={(event) => setForm({ ...form, body: event.target.value })} /></label>
-        <button className="button button-primary" disabled={busy} type="submit">{busy ? "正在保存…" : "保存修改"}</button>
+        <button className="button button-primary" disabled={busy} type="submit"><AppIcon name="check" />{busy ? "正在保存…" : "保存修改"}</button>
       </form> : <p className="diary-body-text">{entry.body}</p>}
     </section>
 
     <section className="diary-editor-panel" aria-label="这一天的照片">
-      <div className="diary-section-heading"><div><h2>这一天的照片</h2><p>仅自己可见，分享日记时不会公开。</p></div><button className="button button-ghost" type="button" disabled={busy} onClick={() => photoInput.current?.click()}>{photo ? "换一张" : "添加照片"}</button></div>
+      <div className="diary-section-heading"><div><h2>这一天的照片</h2><p>仅自己可见，分享日记时不会公开。</p></div><button className="button button-ghost" type="button" disabled={busy} onClick={() => photoInput.current?.click()}><AppIcon name="photo" />{photo ? "换一张" : "添加照片"}</button></div>
       <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); }} />
       {photo && <><div className="diary-private-photo"><Image src={photo} alt="这一天的照片" fill sizes="(max-width: 700px) 100vw, 520px" unoptimized /></div><button className="button button-ghost" disabled={busy} type="button" onClick={() => void removePhoto()}>移除照片</button></>}
     </section>
 
     <section className="diary-editor-panel" aria-label="重新生成">
-      <div className="diary-section-heading"><div><h2>换一种表达</h2><p>音乐和封面可以分别重做，旧版本会留下来。</p></div></div>
+      <div className="diary-section-heading"><div><h2>重新生成</h2><p>重做音乐或封面后，原稿会保存在历史版本里。</p></div></div>
       <label className="diary-feedback-label">想调整的感觉（可选）<input value={feedback} maxLength={500} onChange={(event) => setFeedback(event.target.value)} placeholder="例如：更轻盈一些，像雨后的早晨" /></label>
-      <div className="diary-edit-actions"><button className="button button-ghost" disabled={busy || generating} onClick={() => void regenerate("music")}>重做音乐</button><button className="button button-ghost" disabled={busy || generating} onClick={() => void regenerate("cover")}>重做封面</button></div>
+      <div className="diary-edit-actions"><button className="button button-ghost" disabled={busy || generating} onClick={() => void regenerate("music")}><AppIcon name="music" />重做音乐</button><button className="button button-ghost" disabled={busy || generating} onClick={() => void regenerate("cover")}><AppIcon name="photo" />重做封面</button></div>
       {generating && <p role="status">正在{job.kind === "music" ? "谱写音乐" : "绘制封面"}，完成后会自动更新这一页…</p>}
     </section>
 

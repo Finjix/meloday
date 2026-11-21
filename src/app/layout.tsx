@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./styles.css";
+import "./studio.css";
 import { AuthProvider } from "@/components/AuthContext";
 
 export const metadata: Metadata = {

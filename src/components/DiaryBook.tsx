@@ -8,6 +8,8 @@ import type { DiaryEntry } from "@/lib/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DiaryDialog } from "./DiaryDialog";
 import { EmptyState } from "./EmptyState";
+import { AppIcon } from "./AppIcon";
+import { AudioPlayer } from "./AudioPlayer";
 
 function localDate(iso: string): string {
   const date = new Date(iso);
@@ -94,14 +96,14 @@ export function DiaryBook() {
   };
 
   return <div className="page-scroll diary-book-page">
-    <div className="page-intro"><div><span className="eyebrow">保存下来的日子</span><h1>日记本</h1><p>每一页，都是今天曾经认真生活过的证据。</p></div></div>
+    <div className="page-intro diary-page-intro"><div><h1>日记本</h1><p>{entries.length ? `已收录 ${entries.length} 篇音乐日记` : "在这里回听过往的日子。"}</p></div><Link href="/" className="button button-primary"><AppIcon name="newDiary" />写日记</Link></div>
     {error && <div className="notice" role="alert">{error}</div>}
-    {entries.length === 0 ? <EmptyState title="这里还很安静" text="完成第一张音乐日记卡片，它就会出现在这里。" action={<Link href="/" className="button button-primary">写下今天 →</Link>} /> : <>
+    {entries.length === 0 ? <EmptyState icon="diary" title="还没有音乐日记" text="生成并保存第一篇日记，就能在这里回听。" /> : <div className="studio-library">
       {onThisDay.length > 0 && <section className="diary-review-panel"><span className="eyebrow">往年今日</span><h2>这一日，你曾留下</h2><div className="diary-review-links">{onThisDay.map((entry) => <Link href={`/diary/${entry.id}`} key={entry.id}>{entry.title}<span>{localDate(entry.createdAt).slice(0, 4)}</span></Link>)}</div></section>}
       <section className="diary-filter-panel" aria-label="查找日记">
-        <label className="diary-search-label">搜索文字<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="找一段故事、一个标题…" /></label>
+        <label className="diary-search-label">搜索日记<span className="studio-search-field"><AppIcon name="search" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题或片段" /></span></label>
         <div className="diary-calendar" aria-label="按日历查找日记">
-          <div className="diary-calendar-heading"><strong>{calendarYear} 年 {calendarMonthNumber} 月</strong><div><button type="button" onClick={() => shiftCalendar(-1)} aria-label="上个月">←</button><button type="button" onClick={() => shiftCalendar(1)} aria-label="下个月">→</button></div></div>
+          <div className="diary-calendar-heading"><strong>{calendarYear} 年 {calendarMonthNumber} 月</strong><div><button type="button" onClick={() => shiftCalendar(-1)} aria-label="上个月"><AppIcon name="previous" /></button><button type="button" onClick={() => shiftCalendar(1)} aria-label="下个月"><AppIcon name="next" /></button></div></div>
           <div className="diary-calendar-grid">{["一", "二", "三", "四", "五", "六", "日"].map((weekday) => <span key={weekday} className="diary-calendar-weekday">{weekday}</span>)}{calendarDates.map((value, index) => value ? <button key={value} type="button" className={diaryDates.has(value) ? "has-diary" : ""} aria-label={`${value}${diaryDates.has(value) ? "，有日记" : ""}`} aria-pressed={date === value} onClick={() => setDate((current) => current === value ? "" : value)}>{Number(value.slice(-2))}</button> : <span key={`blank-${index}`} />)}</div>
           <small>有标记的日期写过日记；再点一次可取消选择。</small>
         </div>
@@ -119,16 +121,17 @@ export function DiaryBook() {
           onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onPointerLeave={cancelLongPress}
           onClick={(event) => { if (event.target instanceof Element && event.target.closest(".diary-list-actions")) return; if (suppressNextOpen.current) { suppressNextOpen.current = false; return; } setSelectedEntry(entry); }}
           onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedEntry(entry); } }}>
-          {cover ? <div className="diary-list-cover"><Image src={cover} alt="日记封面" fill sizes="(max-width: 700px) 92px, 132px" unoptimized /></div> : <div className="diary-list-cover"><span>♫</span></div>}
+          <div className="diary-list-cover">{cover ? <Image src={cover} alt="" fill sizes="72px" unoptimized /> : <span className="cover-glyph"><AppIcon name="disc" /></span>}</div>
           <div className="diary-list-copy"><div className="diary-list-meta"><span className="eyebrow">{formatDate(entry.createdAt)}</span>{entry.publishedAt && <span className="eyebrow diary-published">分享中</span>}</div><h2>{entry.title}</h2><p>{entry.summary}</p></div>
+          <AppIcon className="diary-list-arrow" name="next" />
         </article>;
       })}</div>}
       <section className="diary-review-panel" aria-label="月度回顾与歌单">
         <div className="diary-section-heading"><div><span className="eyebrow">回听日子</span><h2>月度回顾</h2></div><label className="diary-month-select">月份<select value={selectedMonth} onChange={(event) => { setReviewMonth(event.target.value); setTrackIndex(0); }}>{months.map((month) => <option value={month} key={month}>{month}</option>)}</select></label></div>
         <p>{selectedMonth.replace("-", " 年 ")} 月，你留下了 {monthly.length} 篇音乐日记{dominantMood ? `，最常出现的心情是「${dominantMood}」` : ""}。</p>
-        {activeTrack && <div className="diary-playlist"><div className="diary-section-heading"><h3>这个月的歌单 · {playlist.length} 首</h3><span>{trackIndex + 1} / {playlist.length}</span></div><p>正在播放：<Link href={`/diary/${activeTrack.id}`}>{activeTrack.title}</Link></p><audio key={activeTrack.id} controls src={mediaUrl(activeTrack.audioAssetId)!} onEnded={() => setTrackIndex((current) => current + 1 < playlist.length ? current + 1 : 0)} /><div className="diary-track-list">{playlist.map((entry, index) => <button key={entry.id} type="button" aria-current={trackIndex === index ? "true" : undefined} onClick={() => setTrackIndex(index)}>{String(index + 1).padStart(2, "0")} · {entry.title}</button>)}</div></div>}
+        {activeTrack && <div className="diary-playlist"><div className="diary-section-heading"><h3>本月歌单 · {playlist.length} 首</h3></div><p><Link href={`/diary/${activeTrack.id}`}>{activeTrack.title}</Link></p><AudioPlayer key={activeTrack.id} src={mediaUrl(activeTrack.audioAssetId)!} onEnded={() => setTrackIndex((current) => (current + 1) % playlist.length)} /><div className="diary-track-list">{playlist.map((entry, index) => <button key={entry.id} type="button" aria-current={activeTrack.id === entry.id ? "true" : undefined} onClick={() => setTrackIndex(index)}><AppIcon name={activeTrack.id === entry.id ? "selected" : "music"} />{entry.title}</button>)}</div></div>}
       </section>
-    </>}
+    </div>}
     {selectedEntry && <DiaryDialog entry={selectedEntry} onClose={() => setSelectedEntry(null)} onTogglePublish={() => void togglePublish(selectedEntry)} busy={busyEntryId === selectedEntry.id} />}
     <ConfirmDialog open={Boolean(deleteEntry)} title="确定删除这一页吗？" description="" confirmLabel="删除这一页" busy={busyEntryId === deleteEntry?.id} onCancel={() => setDeleteEntry(null)} onConfirm={() => void remove()} />
   </div>;

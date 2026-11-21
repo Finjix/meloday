@@ -2,6 +2,7 @@
 
 import { createPortal } from "react-dom";
 import { useEffect, useId } from "react";
+import { AppIcon } from "./AppIcon";
 
 export function ConfirmDialog({ open, title, description, confirmLabel, busy, onCancel, onConfirm }: { open: boolean; title: string; description: string; confirmLabel: string; busy?: boolean; onCancel: () => void; onConfirm: () => void }) {
   const titleId = useId();
@@ -28,8 +29,8 @@ export function ConfirmDialog({ open, title, description, confirmLabel, busy, on
       <h2 id={titleId}>{title}</h2>
       {description && <p id={descriptionId}>{description}</p>}
       <div className="confirm-dialog-actions">
-        <button type="button" className="button confirm-dialog-danger" onClick={onConfirm} disabled={busy}>{busy ? "删除中…" : confirmLabel}</button>
         <button type="button" className="button button-ghost" onClick={onCancel} disabled={busy}>取消</button>
+        <button type="button" className="button confirm-dialog-danger" onClick={onConfirm} disabled={busy}><AppIcon name="trash" />{busy ? "删除中…" : confirmLabel}</button>
       </div>
     </section>
   </div>, document.body);

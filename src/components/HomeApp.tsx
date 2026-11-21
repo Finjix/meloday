@@ -8,8 +8,16 @@ import { apiFetch, cacheHomeInput, cacheHomeState, formatDate, formatTime, media
 import { draftText, type GenerationJob, type SessionSnapshot } from "@/lib/types";
 import { useAuth } from "./AuthContext";
 import { AnimatedAgentMessage } from "./AnimatedAgentMessage";
-import { AppIcon, WelcomeMark } from "./AppIcon";
+import { AppIcon } from "./AppIcon";
 import { GenerationCard } from "./GenerationCard";
+import { RecentDiaries } from "./RecentDiaries";
+
+const generationLabels = {
+  finalizing: "整理日记",
+  music: "生成音乐",
+  cover: "生成封面",
+  complete: "保存成品",
+} satisfies Record<GenerationJob["stage"], string>;
 
 function currentGreeting(): string {
   const hour = new Date().getHours();
@@ -50,7 +58,6 @@ export function HomeApp() {
   const [quickPhoto, setQuickPhoto] = useState<File | null>(null);
   const [listening, setListening] = useState<"quick" | "composer" | null>(null);
   const [creating, setCreating] = useState(false);
-  const [sessionTransitioning, setSessionTransitioning] = useState(false);
   const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [generationCardOpen, setGenerationCardOpen] = useState(false);
@@ -60,6 +67,7 @@ export function HomeApp() {
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const quickPhotoRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const pollVersion = useRef(0);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -168,19 +176,14 @@ export function HomeApp() {
   }, []);
 
   const startSession = async () => {
-    const replaceCurrentSession = Boolean(session);
     setCreating(true); setNotice(""); setAgentReplyError(""); setRetryAgentContent(null); setGenerationCardOpen(false); setJob(null);
-    if (replaceCurrentSession) setSessionTransitioning(true);
     try {
-      const request = apiFetch<SessionSnapshot>("/api/sessions", { method: "POST", body: JSON.stringify({}) });
-      if (replaceCurrentSession) await new Promise((resolve) => window.setTimeout(resolve, 180));
-      const next = await request;
+      const next = await apiFetch<SessionSnapshot>("/api/sessions", { method: "POST", body: JSON.stringify({}) });
       setSession(next);
       setInput("");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "暂时无法开始新的日记。");
     } finally {
-      setSessionTransitioning(false);
       setCreating(false);
     }
   };
@@ -334,68 +337,107 @@ export function HomeApp() {
   const latestAgentMessage = session ? [...session.messages].reverse().find((message) => message.role === "agent") : undefined;
   const generating = generationInFlight;
   const generationReady = job?.status === "succeeded";
+  const sessionText = session ? draftText(session.draft) : "";
+  const today = new Date();
   const noticeView = notice && <div className="notice home-notice" role="status">{notice}</div>;
   const pageStyle = { "--keyboard-offset": `${keyboardOffset}px` } as CSSProperties;
   const topbarStatusTarget = typeof document === "undefined" ? null : document.getElementById("topbar-status");
 
   return <div className={`page-scroll home-page${session ? " home-page--session" : ""}`} style={pageStyle}>
-    {(generating || generationReady) && topbarStatusTarget && createPortal(generating ? <span className="generation-topbar" role="status"><span className="loading-orbit" />正在生成音乐日记…</span> : <button type="button" className="generation-topbar generation-topbar--ready" onClick={() => setGenerationCardOpen(true)}>音乐日记已生成，点击查看。</button>, topbarStatusTarget)}
+    {(generating || generationReady) && topbarStatusTarget && createPortal(
+      generating && job ? <span className="generation-topbar" role="status"><span className="loading-orbit" aria-hidden="true" />
+        {job.status === "queued" ? "排队中" : generationLabels[job.stage]}
+      </span>
+        : <button type="button" className="generation-topbar generation-topbar--ready" onClick={() => setGenerationCardOpen(true)}><AppIcon name="check" />查看成品</button>,
+      topbarStatusTarget
+    )}
     {!session && <div className="home-heading">
-      <div><span className="eyebrow">{formatDate(new Date().toISOString())}</span><h1>{currentGreeting()}{user.agentName}</h1><p>把今天的片段，慢慢变成一段音乐。</p></div>
+      <div className="studio-hero-content">
+        <p className="studio-greeting">{currentGreeting()}{user.agentName}</p>
+        <h1>把今天写成歌<span>。</span></h1>
+      </div>
+      <time className="studio-date" dateTime={today.toISOString()} aria-label={formatDate(today.toISOString())}>
+        <span className="studio-date-day">{String(today.getDate()).padStart(2, "0")}</span>
+        <span className="studio-date-caption">{today.getMonth() + 1}月 · {today.toLocaleDateString("zh-CN", { weekday: "short" })}</span>
+      </time>
     </div>}
 
-    {!session && <section className="welcome-panel">
-      <div className="welcome-mark" aria-hidden="true"><WelcomeMark /></div>
-      <div><span className="eyebrow">给今天留一页</span><h2>你愿意和我说说今天吗？</h2><p>不用想得很完整，从一个画面、一句话，或者一种心情开始就好。</p><button className="button button-primary button-large" onClick={startSession} disabled={creating}>{creating ? "正在准备…" : "开始新日记  →"}</button></div>
-      <div className="welcome-note"><span>随手写</span><span>慢慢说</span><span>留下来</span></div>
-    </section>}
-    {!session && <section className="quick-music-actions" aria-label="快捷生成音乐">
-      <button type="button" className="quick-music-card quick-music-card--relax" onClick={() => void startQuickMusic("relax")} disabled={creating}>
-        <span className="quick-music-icon" aria-hidden="true"><AppIcon name="rest" /></span><span><strong>放松片刻</strong><small>为此刻谱一段舒缓的旋律</small></span>
-      </button>
-      <button type="button" className="quick-music-card quick-music-card--move" onClick={() => void startQuickMusic("move")} disabled={creating}>
-        <span className="quick-music-icon" aria-hidden="true"><AppIcon name="energy" /></span><span><strong>轻快出发</strong><small>为此刻谱一段轻快的旋律</small></span>
-      </button>
-    </section>}
-
-    {!session && <section className="quick-entry-panel" aria-label="一句话记下今天">
-      <span className="eyebrow">也可以从一句话开始</span><h2>先写下此刻</h2>
-      <textarea value={quickLine} maxLength={5000} rows={3} onChange={(event) => setQuickLine(event.target.value)} placeholder="今天有什么值得留住的瞬间？" />
-      <div className="quick-entry-tools">
-        <button className="button button-ghost" type="button" onClick={() => dictate("quick")} aria-pressed={listening === "quick"}>{listening === "quick" ? "停止聆听" : "语音输入"}</button>
-        <label className="button button-ghost" htmlFor="quick-photo-input">{quickPhoto ? `已选：${quickPhoto.name}` : "附一张照片"}</label>
-        <input id="quick-photo-input" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => setQuickPhoto(event.target.files?.[0] ?? null)} />
+    {!session && <>
+      <section className="studio-desk" aria-label="记录方式">
+        <div className="studio-desk-intro">
+          <div className="studio-desk-copy">
+            <h2>聊聊今天</h2>
+            <p>边聊边整理，把值得记住的片段写进日记。</p>
+            <button className="button button-large button-primary studio-write-button" onClick={startSession} disabled={creating} aria-busy={creating}>
+              {creating ? "正在准备…" : "开始写日记"}
+              {creating ? <span className="loading-orbit" aria-hidden="true" /> : <AppIcon name="chat" />}
+            </button>
+          </div>
+        </div>
+        <section className="quick-entry-panel" aria-labelledby="quick-entry-title">
+          <h2 id="quick-entry-title">随手记</h2>
+          <textarea aria-label="日记片段" value={quickLine} maxLength={5000} rows={3} onChange={(event) => setQuickLine(event.target.value)} placeholder="今天有什么值得留住的瞬间？" />
+          <div className="studio-entry-actions">
+            <div className="quick-entry-tools">
+              <button className="button button-ghost dictation-button" type="button" onClick={() => dictate("quick")} aria-pressed={listening === "quick"}>
+                <AppIcon name={listening === "quick" ? "stop" : "mic"} />{listening === "quick" ? "停止" : "语音"}
+              </button>
+              <button className="button button-ghost" type="button" onClick={() => quickPhotoRef.current?.click()} title={quickPhoto?.name}>
+                <AppIcon name={quickPhoto ? "check" : "photo"} />{quickPhoto ? "已附照片" : "照片"}
+              </button>
+              <input ref={quickPhotoRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => setQuickPhoto(event.target.files?.[0] ?? null)} />
+            </div>
+            <div className="quick-entry-choices">
+              <button className="button button-ghost" disabled={creating || !quickLine.trim()} onClick={() => void startFromLine("chat")}><AppIcon name="chat" />继续聊聊</button>
+              <button className="button button-primary" disabled={creating || !quickLine.trim()} onClick={() => void startFromLine("generate")}><AppIcon name="music" />生成音乐</button>
+            </div>
+          </div>
+        </section>
+      </section>
+      <div className="studio-home-shelf">
+        <section className="quick-music-actions" aria-labelledby="quick-music-title">
+          <h2 id="quick-music-title">即兴音乐</h2>
+          <button type="button" className="quick-music-card quick-music-card--relax"
+            onClick={() => void startQuickMusic("relax")} disabled={creating} aria-label="放松片刻，生成舒缓音乐">
+            <span className="quick-music-icon"><AppIcon name="breeze" /></span>
+            <span><strong>放松片刻</strong><small>舒缓 · 慢节奏</small></span>
+          </button>
+          <button type="button" className="quick-music-card quick-music-card--move"
+            onClick={() => void startQuickMusic("move")} disabled={creating} aria-label="轻快出发，生成轻快音乐">
+            <span className="quick-music-icon"><AppIcon name="bolt" /></span>
+            <span><strong>轻快出发</strong><small>明亮 · 轻快节奏</small></span>
+          </button>
+        </section>
+        <RecentDiaries />
       </div>
-      <div className="quick-entry-choices"><button className="button button-primary" disabled={creating || !quickLine.trim()} onClick={() => void startFromLine("generate")}>直接生成</button><button className="button button-ghost" disabled={creating || !quickLine.trim()} onClick={() => void startFromLine("chat")}>继续聊聊</button></div>
-    </section>}
+    </>}
 
     {session && <>
       {generationReady && generationCardOpen && <GenerationCard job={job} onSave={saveJob} onBack={returnToWriting} saving={saving} />}
-      <div key={session.id} className={`home-writing ${sessionTransitioning ? "home-writing--exit" : "home-writing--enter"}`}>
+      <div key={session.id} className="home-writing home-writing--enter">
         <section className="agent-panel" aria-label={`${user.agentName} 的当前回复`}>
-          <div className="agent-avatar" aria-hidden="true"><Image src="/meloday-companion-v2.webp" alt="" width={51} height={51} unoptimized /></div>
+          <div className="agent-avatar" aria-hidden="true"><AppIcon name="chat" /></div>
           <div className="agent-bubble">
             <div className="agent-bubble-content" aria-live="polite" aria-atomic="true">
-              {sending ? <div className="agent-thinking" role="status"><span className="typing-dots" aria-hidden="true"><i /><i /><i /></span><span>正在倾听…</span></div> : agentReplyError ? <div className="agent-reply-error" role="alert"><span>{agentReplyError}</span>{retryAgentContent && <button type="button" onClick={() => void sendMessage(retryAgentContent)}>重试</button>}</div> : latestAgentMessage ? <AnimatedAgentMessage key={latestAgentMessage.id} messageId={latestAgentMessage.id} content={latestAgentMessage.content} /> : <div className="agent-message"><p>你好呀，有什么想和我说的！</p></div>}
+              {sending ? <div className="agent-thinking" role="status"><span className="typing-dots" aria-hidden="true"><i /><i /><i /></span><span>正在倾听…</span></div> : agentReplyError ? <div className="agent-reply-error" role="alert"><span>{agentReplyError}</span>{retryAgentContent && <button type="button" onClick={() => void sendMessage(retryAgentContent)}>重试</button>}</div> : latestAgentMessage ? <AnimatedAgentMessage key={latestAgentMessage.id} content={latestAgentMessage.content} /> : <div className="agent-message"><p>今天有什么值得记下来的？</p></div>}
             </div>
           </div>
         </section>
         <section className="paper-card">
-          <div className="paper-meta"><span>{formatDate(session.createdAt)}</span></div>
-          <div className="paper-time">{formatTime(new Date().toISOString())}</div>
-          <div className="paper-lines"><p className={!draftText(session.draft) ? "paper-placeholder" : ""}>{draftText(session.draft) || "写下你的故事…"}</p></div>
-          {session.photoAssetId && <div className="paper-photo"><Image src={mediaUrl(session.photoAssetId)!} alt="今天的照片" width={180} height={135} unoptimized /><button type="button" onClick={() => void removeSessionPhoto()} aria-label="移除照片">×</button></div>}
+          <div className="paper-meta"><span><AppIcon name="diary" />日记草稿</span><time dateTime={session.createdAt}>{formatDate(session.createdAt)} · {formatTime(session.createdAt)}</time></div>
+          <div className="paper-lines"><p className={!sessionText ? "paper-placeholder" : ""}>{sessionText || "从一句话开始，写下你想留住的片段。"}</p></div>
+          {session.photoAssetId && <div className="paper-photo"><Image src={mediaUrl(session.photoAssetId)!} alt="今天的照片" width={180} height={135} unoptimized /><button type="button" onClick={() => void removeSessionPhoto()} aria-label="移除照片"><AppIcon name="close" /></button></div>}
         </section>
         <div className="home-session-footer">
           {job?.status === "failed" && <section className="generation-failed" role="alert"><div><strong>这次生成没有完成</strong><p>{job.errorMessage || "服务暂时没有接住这段故事。"}</p></div><button className="button button-ghost" onClick={() => void startGeneration(session.id)}>再试一次</button></section>}
           {noticeView}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
             <div className="composer-input">
-              <textarea ref={textareaRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendMessage(); } }} placeholder="写下此刻想说的话…" maxLength={5000} rows={1} disabled={sending || generating || session.status !== "active"} />
+              <textarea ref={textareaRef} aria-label="日记消息" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendMessage(); } }} placeholder="写下此刻想说的话…" maxLength={5000} rows={1} disabled={sending || generating || session.status !== "active"} />
               <div className="composer-actions">
                 <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadSessionPhoto(file); }} />
                 <button type="button" className="composer-tool-button" onClick={() => photoInputRef.current?.click()} disabled={creating || sending || generating || uploadingPhoto} title="添加照片"><AppIcon name="photo" /><span>照片</span></button>
-                <button type="button" className="composer-tool-button" onClick={() => dictate("composer")} disabled={creating || sending || generating || uploadingPhoto} aria-pressed={listening === "composer"} title="语音转文字"><AppIcon name="mic" /><span>{listening === "composer" ? "停止" : "语音"}</span></button>
+                <button type="button" className="composer-tool-button dictation-button" onClick={() => dictate("composer")} disabled={creating || sending || generating || uploadingPhoto} aria-pressed={listening === "composer"} title="语音转文字"><AppIcon name={listening === "composer" ? "stop" : "mic"} /><span>{listening === "composer" ? "停止" : "语音"}</span></button>
                 <button type="button" className="composer-tool-button" onClick={() => void startSession()} disabled={creating || sending || generating || uploadingPhoto} title="新开日记"><AppIcon name="newDiary" /><span>新日记</span></button>
                 <button type="submit" className="composer-send-button" disabled={!input.trim() || sending || generating || uploadingPhoto} title="发送消息"><AppIcon name="send" /><span>发送</span></button>
               </div>
