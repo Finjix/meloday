@@ -13,6 +13,9 @@ export function safeText(value: unknown): string {
 }
 
 export function upstreamError(provider: string, service: string, status: number): ProviderError {
+  if (status >= 300 && status < 400) {
+    return new ProviderError(provider, 502, `${service}返回了重定向，无法读取结果。`);
+  }
   if (provider === "minimax-music" && (status === 504 || status === 524)) {
     return new ProviderError(provider, status, `${service}网关等待超时（HTTP ${status}），可稍后重试音乐阶段。`, true);
   }

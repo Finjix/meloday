@@ -207,7 +207,7 @@ export function assertSafeProviderDownloadUrl(value: string): URL {
 }
 
 async function readProviderDownload(urlText: string, signal: AbortSignal, allowedMimeTypes: readonly string[], provider: string, failureMessage: string): Promise<{ buffer: Buffer; mimeType: string }> {
-  const response = await fetch(assertSafeProviderDownloadUrl(urlText), { signal, redirect: "error" });
+  const response = await fetch(assertSafeProviderDownloadUrl(urlText), { signal, redirect: "manual" });
   if (!response.ok) throw upstreamError(provider, provider === "minimax-music" ? "音乐下载服务" : "媒体下载服务", response.status);
   const mimeType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
   if (!allowedMimeTypes.includes(mimeType)) throw new ProviderError(provider, 502, "媒体服务返回了不受支持的文件类型。");
@@ -370,7 +370,7 @@ export async function generateMusic(direction: MusicDirection, cancel?: AbortSig
       method: "POST",
       headers: { Authorization: `Bearer ${config.tokenHubApiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: config.musicModel, prompt: `${direction.style}, ${direction.mood}, ${direction.tempo}, ${direction.instruments.join(", ")}`, is_instrumental: true, output_format: "hex", audio_setting: { sample_rate: 44100, bitrate: 256000, format: "mp3" } }),
-      redirect: "error",
+      redirect: "manual",
       signal,
     });
     if (!response.ok) throw upstreamError("minimax-music", "音乐生成服务", response.status);

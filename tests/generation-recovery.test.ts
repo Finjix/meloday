@@ -221,7 +221,7 @@ test("Guangzhou music tries each gateway once and manual recovery resumes music 
     }
     calls.push(url);
     assert.equal(init?.method, "POST");
-    assert.equal(init?.redirect, "error");
+    assert.equal(init?.redirect, "manual");
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer local-test-only");
     const request = JSON.parse(String(init?.body));
     assert.equal(request.output_format, "hex");
@@ -280,12 +280,12 @@ test("custom gateways keep their address and returned URLs require a trusted cre
     if (init?.method === "POST") {
       requests++;
       assert.equal(String(input), configuredBase + musicPath);
-      assert.equal(init.redirect, "error");
+      assert.equal(init.redirect, "manual");
       return Response.json({ data: { status: 2, audio: downloadUrl } });
     }
     downloads++;
     assert.equal(String(input), allowed);
-    assert.equal(init?.redirect, "error");
+    assert.equal(init?.redirect, "manual");
     assert.equal(new Headers(init?.headers).has("authorization"), false);
     return new Response(sampleAudio, { headers: { "content-type": "audio/mpeg" } });
   };
@@ -293,6 +293,31 @@ test("custom gateways keep their address and returned URLs require a trusted cre
   downloadUrl = "https://unknown.example/example.mp3";
   await assert.rejects(generateMusic(direction, undefined, true), /不受信任/);
   assert.deepEqual([requests, downloads], [2, 1]);
+});
+
+test("music generation and downloads reject 302 and 307 without following the redirect", async () => {
+  config.providerMode = "real";
+  const generationUrl = configuredBase + musicPath;
+  const downloadUrl = "https://127.0.0.1/example.mp3";
+  const redirectUrl = "https://other.example/redirected";
+  for (const status of [302, 307]) {
+    for (const phase of ["generation", "download"]) {
+      const requests: Array<{ url: string; method: string; hasAuthorization: boolean; redirect?: RequestRedirect }> = [];
+      globalThis.fetch = async (input, init) => {
+        const url = String(input);
+        requests.push({ url, method: init?.method ?? "GET", hasAuthorization: new Headers(init?.headers).has("authorization"), redirect: init?.redirect });
+        if (phase === "download" && url === generationUrl) {
+          return Response.json({ data: { status: 2, audio: downloadUrl } });
+        }
+        return new Response(null, { status, headers: { location: redirectUrl } });
+      };
+      await assert.rejects(generateMusic(DEFAULT_AGENT_STATE.musicDirection), (error) =>
+        error instanceof ProviderError && error.status === 502 && !error.retryable && error.message.includes("重定向"));
+      const expected = [{ url: generationUrl, method: "POST", hasAuthorization: true, redirect: "manual" }];
+      if (phase === "download") expected.push({ url: downloadUrl, method: "GET", hasAuthorization: false, redirect: "manual" });
+      assert.deepEqual(requests, expected, `${phase} HTTP ${status}`);
+    }
+  }
 });
 
 test("inline audio is decoded across network chunks and only complete successful audio is accepted", async () => {
