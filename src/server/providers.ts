@@ -174,6 +174,9 @@ export async function finalizeDiary(input: { draftText: string; state: AgentStat
 
 type GeneratedFile = { buffer: Buffer; mimeType: string; extension: string };
 const MAX_PROVIDER_DOWNLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_MUSIC_METADATA_BYTES = 128 * 1024;
+const GUANGZHOU_TOKENHUB = "https://tokenhub.tencentmaas.com/v1";
+const GUANGZHOU_BACKUP = "https://tokenhub.tencentmaas.cn/v1";
 
 type ImageMimeType = "image/jpeg" | "image/png" | "image/webp";
 
@@ -205,7 +208,7 @@ export function assertSafeProviderDownloadUrl(value: string): URL {
 
 async function readProviderDownload(urlText: string, signal: AbortSignal, allowedMimeTypes: readonly string[], provider: string, failureMessage: string): Promise<{ buffer: Buffer; mimeType: string }> {
   const response = await fetch(assertSafeProviderDownloadUrl(urlText), { signal, redirect: "error" });
-  if (!response.ok) throw upstreamError(provider, "媒体下载服务", response.status);
+  if (!response.ok) throw upstreamError(provider, provider === "minimax-music" ? "音乐下载服务" : "媒体下载服务", response.status);
   const mimeType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
   if (!allowedMimeTypes.includes(mimeType)) throw new ProviderError(provider, 502, "媒体服务返回了不受支持的文件类型。");
   const declaredLength = Number(response.headers.get("content-length") ?? "0");
@@ -240,6 +243,92 @@ export function decodeHexAudio(value: string): Buffer {
   return Buffer.from(hex, "hex");
 }
 
+// A 25 MiB track is 50 MiB of hex. Decode long audio strings in chunks, then
+// parse the small JSON envelope to verify that the bytes belong to data.audio.
+async function readMusicAudio(response: Response): Promise<Buffer | string> {
+  const invalid = () => new ProviderError("minimax-music", 502, "音乐服务返回的音频格式不正确。");
+  const oversized = () => new ProviderError("minimax-music", 502, "音乐服务返回的文件过大。");
+  const wireLimit = 2 * MAX_PROVIDER_DOWNLOAD_BYTES + MAX_MUSIC_METADATA_BYTES;
+  const declared = Number(response.headers.get("content-length") ?? 0);
+  if (!Number.isSafeInteger(declared) || declared < 0 || declared > wireLimit) {
+    await response.body?.cancel().catch(() => undefined);
+    throw oversized();
+  }
+  if (!response.body) throw invalid();
+  const marker = crypto.randomUUID();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const buffers: Buffer[] = [];
+  let envelope = "";
+  let readingHex = false;
+  let foundHex = false;
+  let pendingHex = "";
+  let hexLength = 0;
+  let received = 0;
+
+  function consume(text: string) {
+    if (!foundHex) {
+      envelope += text;
+      const opening = /"audio"\s*:\s*"(?=[0-9a-fA-F]{128})/.exec(envelope);
+      if (!opening) return;
+      const start = opening.index + opening[0].length;
+      text = envelope.slice(start);
+      envelope = envelope.slice(0, start) + marker;
+      foundHex = readingHex = true;
+    }
+    if (!readingHex) { envelope += text; return; }
+    const end = text.indexOf('"');
+    const digits = end === -1 ? text : text.slice(0, end);
+    if (/[^0-9a-fA-F]/.test(digits)) throw invalid();
+    hexLength += digits.length;
+    if (hexLength > 2 * MAX_PROVIDER_DOWNLOAD_BYTES) throw oversized();
+    pendingHex += digits;
+    if (pendingHex.length >= 65536 || end !== -1) {
+      const pairs = pendingHex.length - pendingHex.length % 2;
+      if (pairs) buffers.push(Buffer.from(pendingHex.slice(0, pairs), "hex"));
+      pendingHex = pendingHex.slice(pairs);
+    }
+    if (end !== -1) {
+      if (pendingHex) throw invalid();
+      envelope += text.slice(end);
+      readingHex = false;
+    }
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > wireLimit) throw oversized();
+      for (let start = 0; start < value.length; start += 32768) {
+        consume(decoder.decode(value.subarray(start, start + 32768), { stream: true }));
+        if (envelope.length > MAX_MUSIC_METADATA_BYTES) throw oversized();
+      }
+    }
+    consume(decoder.decode());
+    if (readingHex) throw invalid();
+    const payload = JSON.parse(envelope) as { data?: { audio?: unknown; status?: number }; base_resp?: { status_code?: number } } | null;
+    const code = payload?.base_resp?.status_code;
+    if (code !== undefined && code !== 0) {
+      throw new ProviderError("minimax-music", 502, "音乐服务未能完成本次生成，请稍后重试。");
+    }
+    const status = payload?.data?.status;
+    if (status !== undefined && status !== 2) {
+      throw new ProviderError("minimax-music", 502, "音乐服务尚未返回完整音频，请稍后重试音乐阶段。");
+    }
+    const audio = safeText(payload?.data?.audio);
+    if (foundHex && audio === marker) return Buffer.concat(buffers, hexLength / 2);
+    return /^https?:\/\//i.test(audio) ? audio : decodeHexAudio(audio);
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    if (error instanceof SyntaxError) throw new ProviderError("minimax-music", 502, "音乐服务返回了无效的生成结果。", true);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export function decodeBase64Image(value: string): Buffer {
   const trimmed = value.trim();
   const dataUrlPayload = trimmed.match(/^data:image\/(?:jpeg|jpg|png|webp);base64,(.*)$/is)?.[1];
@@ -270,25 +359,27 @@ function fakeCover(): GeneratedFile {
   return { buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlE1jUAAAAASUVORK5CYII=", "base64"), mimeType: "image/png", extension: "png" };
 }
 
-export async function generateMusic(direction: MusicDirection, cancel?: AbortSignal): Promise<GeneratedFile> {
+export async function generateMusic(direction: MusicDirection, cancel?: AbortSignal, preferBackup = false): Promise<GeneratedFile> {
   if (config.providerMode === "fake") return { buffer: silentWav(), mimeType: "audio/wav", extension: "wav" };
   assertProviderConfiguration();
   const signal = providerSignal(cancel);
   try {
-    const response = await fetch(`${config.tokenHubBaseUrl}/wand/minimax-music/generation`, {
+    // Only Tencent's documented Guangzhou primary can fail over with the same key.
+    const base = preferBackup && config.tokenHubBaseUrl === GUANGZHOU_TOKENHUB ? GUANGZHOU_BACKUP : config.tokenHubBaseUrl;
+    const response = await fetch(`${base}/wand/minimax-music/generation`, {
       method: "POST",
       headers: { Authorization: `Bearer ${config.tokenHubApiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: config.musicModel, prompt: `${direction.style}, ${direction.mood}, ${direction.tempo}, ${direction.instruments.join(", ")}`, is_instrumental: true, output_format: "url", audio_setting: { sample_rate: 44100, bitrate: 256000, format: "mp3" } }),
+      body: JSON.stringify({ model: config.musicModel, prompt: `${direction.style}, ${direction.mood}, ${direction.tempo}, ${direction.instruments.join(", ")}`, is_instrumental: true, output_format: "hex", audio_setting: { sample_rate: 44100, bitrate: 256000, format: "mp3" } }),
+      redirect: "error",
       signal,
     });
-    if (!response.ok) throw upstreamError("minimax-music", "音乐服务", response.status);
-    const payload = await response.json() as { data?: { audio?: unknown; status?: number }; error?: { message?: unknown }; base_resp?: { status_msg?: unknown }; message?: unknown } | null;
-    const audio = safeText(payload?.data?.audio);
-    if (/^https?:\/\//i.test(audio)) {
+    if (!response.ok) throw upstreamError("minimax-music", "音乐生成服务", response.status);
+    const audio = await readMusicAudio(response);
+    if (typeof audio === "string") {
       const downloaded = await readProviderDownload(audio, providerSignal(cancel, Math.min(config.generationTimeoutMs, 90000)), ["audio/mpeg", "audio/wav"], "minimax-music", "音乐文件下载失败。");
       return { buffer: downloaded.buffer, mimeType: downloaded.mimeType, extension: downloaded.mimeType === "audio/wav" ? "wav" : "mp3" };
     }
-    return { buffer: decodeHexAudio(audio), mimeType: "audio/mpeg", extension: "mp3" };
+    return { buffer: audio, mimeType: "audio/mpeg", extension: "mp3" };
   } catch (error) {
     throw connectionError("minimax-music", "音乐服务", error);
   }

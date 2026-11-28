@@ -133,8 +133,10 @@ label input:focus { border-color: rgba(109,148,132,.5); box-shadow: 0 0 0 3px rg
 .paper-lines { flex: 1 1 auto; min-height: 0; margin-top: 18px; overflow-y: auto; padding-right: 8px; }
 .paper-lines p { position: relative; top: -7px; margin: 0; color: var(--ink); font-family: Georgia, "Songti SC", serif; font-size: 18px; line-height: 33px; white-space: pre-wrap; }
 .paper-lines .paper-placeholder { color: #b2bdb5; font-style: italic; }
-.generation-failed { position: absolute; left: 50%; bottom: calc(88px + var(--keyboard-offset, 0px)); z-index: 4; display: flex; align-items: center; justify-content: space-between; width: min(calc(100% - 34px), 396px); gap: 14px; margin: 0; padding: 14px 17px; border: 1px solid rgba(200,134,93,.28); border-radius: 18px; background: rgba(255,248,239,.96); box-shadow: 0 14px 30px rgba(76,83,66,.14); transform: translateX(-50%); animation: generation-failed-in .2s ease-out; }
-.generation-failed div { min-width: 0; flex: 1; }.generation-failed strong { display: block; color: #915f4a; font-size: 13px; }.generation-failed p { overflow: hidden; margin: 4px 0 0; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.generation-failed { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 0; padding: 12px 14px; border: 1px solid rgba(200,134,93,.28); border-radius: 12px; background: rgba(255,248,239,.96); }
+.generation-failed div { min-width: 0; flex: 1 1 180px; }
+.generation-failed strong { display: block; color: #915f4a; font-size: 14px; }
+.generation-failed p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 @keyframes generation-failed-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 
 .music-card { display: grid; grid-template-columns: 220px 1fr; gap: 24px; margin-top: 28px; padding: 22px; }

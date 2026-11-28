@@ -13,6 +13,9 @@ export function safeText(value: unknown): string {
 }
 
 export function upstreamError(provider: string, service: string, status: number): ProviderError {
+  if (provider === "minimax-music" && (status === 504 || status === 524)) {
+    return new ProviderError(provider, status, `${service}网关等待超时（HTTP ${status}），可稍后重试音乐阶段。`, true);
+  }
   const retryable = status === 408 || status === 429 || status >= 500;
   const message = retryable ? `${service}暂时没有响应，请稍后重试。` : `${service}暂时不可用，请稍后再来。`;
   return new ProviderError(provider, status, message, retryable);

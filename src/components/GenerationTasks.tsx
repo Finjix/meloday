@@ -93,6 +93,7 @@ function TaskList() {
       <div className="generation-task-copy">
         <strong>{job.title || "音乐日记"}</strong>
         <small>{formatDate(job.createdAt)} {formatTime(job.createdAt)} · {generationLabel(job)}</small>
+        {job.errorMessage && (generationPending(job) || job.status === "failed") && <small>{job.errorMessage}</small>}
       </div>
       <div className="generation-task-actions">
         {generationPending(job) && <button type="button" className="button button-ghost" disabled={busyId !== null} onClick={() => void change(job, "cancel")}>取消生成</button>}

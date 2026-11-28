@@ -19,11 +19,20 @@ const repo = await import("../src/server/repositories");
 const sessions = await import("../src/server/session-service");
 const generation = await import("../src/server/generation");
 const queue = await import("../src/server/generation-queue");
-const { parseJsonObject, ProviderError } = await import("../src/server/providers");
+const { runDiaryRegenerationStage } = await import("../src/server/diary-regeneration");
+const { generateMusic, parseJsonObject, ProviderError } = await import("../src/server/providers");
+const { upstreamError } = await import("../src/server/tokenhub");
+const { DEFAULT_AGENT_STATE } = await import("../src/lib/types");
 const originalFetch = globalThis.fetch;
+const configuredBase = config.tokenHubBaseUrl;
+const primary = "https://tokenhub.tencentmaas.com/v1";
+const backup = "https://tokenhub.tencentmaas.cn/v1";
+const musicPath = "/wand/minimax-music/generation";
+const sampleAudio = Buffer.from("ID3test music");
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  config.tokenHubBaseUrl = configuredBase;
   config.providerMode = "fake";
 });
 after(() => {
@@ -196,4 +205,133 @@ test("a cancelled in-flight task cannot attach its late response or unlock a new
   assert.equal(cancelled.audioAssetId, null);
   assert.equal(repo.getActiveSession(job.sessionId, author.id)?.status, "generating");
   assert.deepEqual(repo.listUnfinishedGenerations(author.id).map(task => task.id), [replacement.id]);
+});
+
+test("Guangzhou music tries each gateway once and manual recovery resumes music on the backup", async () => {
+  const author = user();
+  const job = unscheduled(author.id);
+  await generation.runGenerationStage(job.id);
+  config.providerMode = "real";
+  config.tokenHubBaseUrl = primary;
+  const calls: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === primary + "/wand/si-image/generation") {
+      return Response.json({ data: [{ b64_json: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlE1jUAAAAASUVORK5CYII=" }] });
+    }
+    calls.push(url);
+    assert.equal(init?.method, "POST");
+    assert.equal(init?.redirect, "error");
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer local-test-only");
+    const request = JSON.parse(String(init?.body));
+    assert.equal(request.output_format, "hex");
+    assert.equal(request.model, config.musicModel);
+    assert.equal(request.is_instrumental, true);
+    assert.ok(init?.signal);
+    if (calls.length <= 3) return new Response(null, { status: calls.length === 2 ? 524 : 504 });
+    return Response.json({ data: { audio: sampleAudio.toString("hex"), status: 2 }, base_resp: { status_code: 0 } });
+  };
+  await generation.runGeneration(job.id);
+  const failed = generation.getGeneration(job.id, author.id);
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.stage, "music");
+  assert.equal(failed.audioAssetId, null);
+  assert.match(failed.errorMessage!, /音乐生成服务.*HTTP 524.*音乐阶段/);
+  assert.deepEqual(calls, [primary + musicPath, backup + musicPath]);
+
+  const retry = await generation.retryGeneration(job.id, author.id);
+  const complete = await waitForCompletion(retry, author.id);
+  assert.equal(complete.status, "succeeded", complete.errorMessage ?? "");
+  assert.equal(complete.body, failed.body);
+  assert.deepEqual(calls, [primary + musicPath, backup + musicPath, backup + musicPath, primary + musicPath]);
+  assert.match(upstreamError("minimax-music", "音乐生成服务", 504).message, /HTTP 504.*音乐阶段/);
+  assert.equal(upstreamError("tokenhub", "文字服务", 524).message, "文字服务暂时没有响应，请稍后重试。");
+});
+
+test("replacing the music in a saved diary also fails over only once", async () => {
+  const author = user();
+  const job = unscheduled(author.id);
+  await generation.runGeneration(job.id);
+  const entry = generation.saveGeneration(job.id, author.id);
+  const replacement = repo.createDiaryRegeneration(entry.id, author.id, "music", "");
+  config.providerMode = "real";
+  config.tokenHubBaseUrl = primary;
+  const urls: string[] = [];
+  globalThis.fetch = async input => {
+    urls.push(String(input));
+    return urls.length === 1 ? new Response(null, { status: 524 })
+      : Response.json({ data: { status: 2, audio: sampleAudio.toString("hex") } });
+  };
+  assert.equal(await runDiaryRegenerationStage(replacement.id), true);
+  assert.equal(await runDiaryRegenerationStage(replacement.id), false);
+  assert.equal(repo.getDiaryRegeneration(replacement.id, author.id)?.status, "succeeded");
+  assert.notEqual(repo.getDiaryEntry(entry.id, author.id)?.audioAssetId, entry.audioAssetId);
+  assert.deepEqual(urls, [primary + musicPath, backup + musicPath]);
+});
+
+test("custom gateways keep their address and returned URLs require a trusted credential-free download", async () => {
+  config.providerMode = "real";
+  const direction = DEFAULT_AGENT_STATE.musicDirection;
+  const allowed = "https://127.0.0.1/example.mp3";
+  let downloadUrl = allowed;
+  let downloads = 0;
+  let requests = 0;
+  globalThis.fetch = async (input, init) => {
+    if (init?.method === "POST") {
+      requests++;
+      assert.equal(String(input), configuredBase + musicPath);
+      assert.equal(init.redirect, "error");
+      return Response.json({ data: { status: 2, audio: downloadUrl } });
+    }
+    downloads++;
+    assert.equal(String(input), allowed);
+    assert.equal(init?.redirect, "error");
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return new Response(sampleAudio, { headers: { "content-type": "audio/mpeg" } });
+  };
+  assert.deepEqual((await generateMusic(direction, undefined, true)).buffer, sampleAudio);
+  downloadUrl = "https://unknown.example/example.mp3";
+  await assert.rejects(generateMusic(direction, undefined, true), /不受信任/);
+  assert.deepEqual([requests, downloads], [2, 1]);
+});
+
+test("inline audio is decoded across network chunks and only complete successful audio is accepted", async () => {
+  config.providerMode = "real";
+  const direction = DEFAULT_AGENT_STATE.musicDirection;
+  const bytes = Buffer.alloc(256 * 1024 + 5, 0xab);
+  bytes.write("ID3");
+  const json = Buffer.from(JSON.stringify({ trace_id: "音频", data: { status: 2, audio: bytes.toString("hex") }, base_resp: { status_code: 0 } }));
+  let offset = 0;
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    pull(controller) {
+      if (offset >= json.length) { controller.close(); return; }
+      const size = offset < 64 ? 1 : 4093;
+      controller.enqueue(json.subarray(offset, offset + size));
+      offset += size;
+    },
+  }));
+  assert.deepEqual((await generateMusic(direction)).buffer, bytes);
+  const audio = sampleAudio.toString("hex");
+  globalThis.fetch = async () => Response.json({ data: { status: 1, audio } });
+  await assert.rejects(generateMusic(direction), (error) => error instanceof ProviderError && !error.retryable && /完整音频/.test(error.message));
+  globalThis.fetch = async () => Response.json({ data: { status: 2, audio }, base_resp: { status_code: 1, status_msg: "untrusted details" } });
+  await assert.rejects(generateMusic(direction), (error) => error instanceof ProviderError && !error.message.includes("untrusted details"));
+  globalThis.fetch = async () => Response.json({ data: { status: 2, audio: "a".repeat(70001) } });
+  await assert.rejects(generateMusic(direction), /音频格式/);
+});
+
+test("oversized audio is rejected both with a declared length and while streaming", async () => {
+  config.providerMode = "real";
+  const direction = DEFAULT_AGENT_STATE.musicDirection;
+  globalThis.fetch = async () => new Response(null, { headers: { "content-length": String(52 * 1024 * 1024) } });
+  await assert.rejects(generateMusic(direction), /文件过大/);
+  const hexChunk = Buffer.alloc(256 * 1024, "a");
+  let cancelled = false;
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(Buffer.from('{"data":{"audio":"')); },
+    pull(controller) { controller.enqueue(hexChunk); },
+    cancel() { cancelled = true; },
+  }));
+  await assert.rejects(generateMusic(direction), /文件过大/);
+  assert.ok(cancelled);
 });

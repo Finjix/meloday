@@ -490,7 +490,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
         </section>
         <div className="home-session-footer">
           {generating && job && <section className="creation-progress">
-            <div role="status"><strong>{generationLabel(job)}</strong><p>{pollError || <>预计需要几分钟，可到<Link href="/diary">日记本</Link>查看进度。</>}</p></div>
+            <div role="status"><strong>{generationLabel(job)}</strong><p>{pollError || <>{job.errorMessage || "预计需要几分钟。"}可到<Link href="/diary">日记本</Link>查看进度。</>}</p></div>
             <button type="button" className="button button-ghost" disabled={busy} onClick={() => void updateGeneration("cancel")}>取消生成</button>
           </section>}
           {job?.status === "failed" && <section className="generation-failed" role="alert"><div><strong>{generationLabel(job)}</strong><p>{job.errorMessage || "可以从中断的步骤继续。"}</p></div><button className="button button-ghost" disabled={busy} onClick={() => void updateGeneration("retry")}>再试一次</button></section>}

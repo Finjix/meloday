@@ -51,6 +51,8 @@ Check `curl -fsS http://127.0.0.1:3000/health` after restarts. Do not put API ke
 
 Keep `client_max_body_size 11m` in Nginx to accommodate a 10 MB photo plus multipart overhead. The server also bounds streamed uploads. Production authentication cookies require HTTPS. The reverse proxy must overwrite `X-Forwarded-Proto` and `X-Forwarded-Host`.
 
-`TOKENHUB_IMAGE_MODEL` defaults to `seedream-image-v5.0-flash`. Configure `TOKENHUB_ALLOWED_DOWNLOAD_HOSTS` with the exact CDN hostnames returned by the music/image service. Other hosts and redirects are rejected.
+`TOKENHUB_IMAGE_MODEL` defaults to `seedream-image-v5.0-flash`. Music requests use inline audio. When the model returns a download URL, its exact CDN hostname must be in `TOKENHUB_ALLOWED_DOWNLOAD_HOSTS`.
+
+With the default Guangzhou API base, the music stage can use Tencent's second Guangzhou endpoint on retry. A custom `TOKENHUB_BASE_URL` is used for every attempt. [Tencent's regional API endpoints](https://cloud.tencent.com/document/product/1823/130078)
 
 The Node server restores queued stages on startup. The Worker restores its queue alarm when its Durable Object starts and during daily cleanup. Both runtimes retain completed stages when an interrupted provider call needs a manual retry. Maintenance commands can open the database while generation runs. Orphaned media have a five-minute attachment grace period. Historical revisions retain their referenced files.
