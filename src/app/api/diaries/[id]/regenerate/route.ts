@@ -22,6 +22,6 @@ export async function POST(request: Request, context: Context) {
     const body = requireJsonObject(await request.json());
     if (body.kind !== "music" && body.kind !== "cover") throw new HttpError(400, "INVALID_KIND", "请选择重新生成音乐或封面。");
     if (body.feedback !== undefined && typeof body.feedback !== "string") throw new HttpError(400, "INVALID_FEEDBACK", "补充要求格式不正确。");
-    return ok(beginDiaryRegeneration(id, user.id, body.kind, (body.feedback ?? "") as string));
+    return ok(await beginDiaryRegeneration(id, user.id, body.kind, (body.feedback ?? "") as string));
   } catch (error) { return apiError(error); }
 }

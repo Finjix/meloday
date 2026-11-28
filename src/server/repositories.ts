@@ -526,7 +526,12 @@ export function deleteOrphanedMedia(minAgeMs = 5 * 60 * 1000): Array<{ id: strin
       AND NOT EXISTS (SELECT 1 FROM diary_revisions r WHERE r.audio_asset_id = m.id OR r.cover_asset_id = m.id OR r.photo_asset_id = m.id)
       AND NOT EXISTS (SELECT 1 FROM diary_regeneration_jobs j WHERE j.asset_id = m.id)
   `).all(new Date(Date.now() - minAgeMs).toISOString()) as Array<{ id: string; storagePath: string }>;
-  if (rows.length) getDb().prepare(`DELETE FROM media_assets WHERE id IN (${rows.map(() => "?").join(",")})`).run(...rows.map((row) => row.id));
+  // Bind one id per execution to stay within the Worker SQL parameter limit.
+  const db = getDb();
+  const remove = db.prepare("DELETE FROM media_assets WHERE id = ?");
+  db.transaction(() => {
+    for (const row of rows) remove.run(row.id);
+  })();
   return rows;
 }
 

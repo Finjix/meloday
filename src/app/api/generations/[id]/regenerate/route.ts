@@ -13,7 +13,7 @@ export async function POST(request: Request, context: RouteContext) {
     const user = requireRequestUser(request);
     const { id } = await context.params;
     const input = parseOrThrow(regenerateSchema, requireJsonObject(await request.json().catch(() => ({}))));
-    return ok(beginRegeneration(id, user.id, input.feedback));
+    return ok(await beginRegeneration(id, user.id, input.feedback));
   } catch (error) {
     return apiError(error);
   }

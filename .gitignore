@@ -10,3 +10,8 @@ data/media/
 .env.production
 *.log
 *.tsbuildinfo
+.wrangler/
+dist/
+.vinext/
+.dev.vars
+.dev.vars.*

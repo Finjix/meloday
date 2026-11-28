@@ -1,7 +1,19 @@
 import Database from "better-sqlite3";
 import { ensureRuntimeDirs, config, expiresAtIso } from "./config";
+import { getDurableStorage, type DurableStorage, type SqlValue } from "./durable-runtime";
 
-type GlobalWithDb = typeof globalThis & { __melodayDb?: Database.Database };
+interface AppDatabase {
+  prepare(query: string): {
+    run(...bindings: SqlValue[]): { changes: number };
+    get(...bindings: SqlValue[]): unknown;
+    all(...bindings: SqlValue[]): unknown[];
+  };
+  transaction<T>(callback: () => T): () => T;
+  exec(query: string): unknown;
+  close(): void;
+}
+
+type GlobalWithDb = typeof globalThis & { __melodayDb?: AppDatabase };
 
 const migrations: Array<{ version: number; sql: string }> = [
   {
@@ -200,12 +212,23 @@ const migrations: Array<{ version: number; sql: string }> = [
   },
 ];
 
-function createDb(): Database.Database {
+function openNodeDatabase(): AppDatabase {
   ensureRuntimeDirs();
   const database = new Database(config.databasePath);
   database.pragma("foreign_keys = ON");
   database.pragma("journal_mode = WAL");
   database.pragma("busy_timeout = 5000");
+  const appDb: AppDatabase = {
+    prepare: (query) => database.prepare<SqlValue[]>(query),
+    transaction: (callback) => database.transaction(callback),
+    exec: (query) => database.exec(query),
+    close: () => database.close(),
+  };
+  applyMigrations(appDb);
+  return appDb;
+}
+
+function applyMigrations(database: AppDatabase) {
   database.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
 
   const applied = new Set(
@@ -220,13 +243,53 @@ function createDb(): Database.Database {
     });
     apply();
   }
-
-  return database;
 }
 
-export function getDb(): Database.Database {
+// SQL API calls and transactionSync run synchronously, as the repositories expect.
+function openDurableDatabase(storage: DurableStorage): AppDatabase {
+  const { sql } = storage;
+  const db: AppDatabase = {
+    exec: (query) => Array.from(sql.exec(query)),
+    prepare(query) {
+      return {
+        all: (...bindings) => Array.from(sql.exec(query, ...bindings)),
+        get: (...bindings) => sql.exec(query, ...bindings)[Symbol.iterator]().next().value,
+        run(...bindings) {
+          Array.from(sql.exec(query, ...bindings));
+          // rowsWritten includes index writes. changes() counts affected table rows.
+          const result = sql.exec("SELECT changes() AS n")[Symbol.iterator]().next().value;
+          return { changes: Number(result!.n) };
+        },
+      };
+    },
+    transaction: (callback) => () => storage.transactionSync(callback),
+    close() {},
+  };
+  applyMigrations(db);
+  db.exec(`CREATE TABLE IF NOT EXISTS media_chunks (
+    asset_id TEXT NOT NULL REFERENCES media_assets(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    bytes BLOB NOT NULL,
+    PRIMARY KEY (asset_id, ordinal)
+  )`);
+  return db;
+}
+
+const durableDatabases = new WeakMap<DurableStorage, AppDatabase>();
+
+export function getDb(): AppDatabase {
+  const storage = getDurableStorage();
+  if (storage) {
+    let database = durableDatabases.get(storage);
+    if (!database) {
+      database = openDurableDatabase(storage);
+      durableDatabases.set(storage, database);
+    }
+    return database;
+  }
+
   const globalDb = globalThis as GlobalWithDb;
-  if (!globalDb.__melodayDb) globalDb.__melodayDb = createDb();
+  if (!globalDb.__melodayDb) globalDb.__melodayDb = openNodeDatabase();
   return globalDb.__melodayDb;
 }
 
@@ -238,6 +301,7 @@ export function closeDb(): void {
 
 // Recovery belongs to server startup, never to migration or cleanup connections.
 export function recoverInterruptedJobs(): void {
+  if (getDurableStorage()) return;
   const database = getDb();
   database.transaction(() => {
     const now = new Date().toISOString();

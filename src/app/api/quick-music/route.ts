@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     const preset = body.preset;
     if (preset !== "relax" && preset !== "move") throw new HttpError(400, "INVALID_MUSIC_PRESET", "请选择有效的音乐类型。");
     const session = newQuickMusicSession(user.id, preset as QuickMusicPreset);
-    const job = beginGeneration(session.id, user.id);
+    const job = await beginGeneration(session.id, user.id);
     return ok({ session: getSessionSnapshot(session.id, user.id)!, job });
   } catch (error) {
     return apiError(error);

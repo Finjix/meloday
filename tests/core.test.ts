@@ -397,6 +397,39 @@ test("opening a maintenance connection preserves jobs; startup explicitly recove
   assert.equal(repositories.getActiveSession(sessionId, user.id)?.status, "active");
 });
 
+test("alarms resume queued stages and release interrupted sessions without replaying the provider call", async () => {
+  await loadRuntime();
+  repositories.resetSchemaForTests();
+  const { runGenerationQueueAlarm } = await import("../src/server/generation-queue");
+  const { newQuickMusicSession } = await import("../src/server/session-service");
+  const user = repositories.createUser({ username: "alarm", displayName: "Alarm", passwordHash: "test" });
+  const createJob = () => {
+    const session = newQuickMusicSession(user.id, "relax");
+    repositories.claimActiveSessionForGeneration(session.id, user.id);
+    return repositories.createGenerationJob({ sessionId: session.id, userId: user.id, musicDirection: session.state.musicDirection });
+  };
+  const job = createJob();
+  const interrupted = createJob();
+  repositories.setGenerationRunning(interrupted.id);
+  let scheduled = 0;
+  const schedule = async () => { scheduled += 1; };
+
+  await runGenerationQueueAlarm(schedule);
+  assert.equal(repositories.getGenerationRow(interrupted.id)?.status, "failed");
+  assert.equal(repositories.getActiveSession(interrupted.sessionId, user.id)?.status, "active");
+  assert.equal(repositories.getGenerationRow(job.id)?.stage, "music");
+  await runGenerationQueueAlarm(schedule);
+  const audio = repositories.getGenerationRow(job.id)?.audio_asset_id;
+  assert.ok(audio);
+  await runGenerationQueueAlarm(schedule);
+  await runGenerationQueueAlarm(schedule); // Redelivery after completion.
+  const completed = repositories.getGenerationRow(job.id);
+  assert.equal(completed?.status, "succeeded");
+  assert.equal(completed.audio_asset_id, audio);
+  assert.ok(completed.cover_asset_id);
+  assert.equal(scheduled, 2);
+});
+
 test("concurrent messages and generation cannot overwrite the same diary draft", async () => {
   await loadRuntime(); repositories.resetSchemaForTests();
   const sessions = await import("../src/server/session-service");

@@ -24,7 +24,7 @@ export async function POST(request: Request, context: RouteContext) {
     const { id } = await context.params;
     const body = requireJsonObject(await request.json().catch(() => ({})));
     const feedback = typeof body.feedback === "string" ? body.feedback.trim().slice(0, 1000) : null;
-    return ok(beginGeneration(id, user.id, feedback));
+    return ok(await beginGeneration(id, user.id, feedback));
   } catch (error) {
     return apiError(error);
   }
