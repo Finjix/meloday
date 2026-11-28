@@ -40,7 +40,7 @@ export async function runDiaryRegenerationStage(jobId: string): Promise<boolean>
       setDiaryRegenerationStatus(jobId, "succeeded");
     })();
   } catch (error) {
-    if (error instanceof ProviderError) console.warn("[meloday] diary regeneration provider failure", { jobId, kind, provider: error.provider, status: error.status, attempt: job.attempts + 1 });
+    if (error instanceof ProviderError) console.warn("[meloday] diary regeneration provider failure", { jobId, kind, provider: error.provider, status: error.status, attempt: job.attempts + 1, ...error.musicDiagnostic });
     if (error instanceof ProviderError && error.retryable && job.attempts < 1) {
       setDiaryRegenerationStatus(jobId, "queued", "服务暂时没有响应，正在自动重试。");
       return true;

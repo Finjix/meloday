@@ -153,7 +153,7 @@ export async function runGenerationStage(jobId: string): Promise<boolean> {
     return music;
   } catch (error) {
     if (!stillRunning()) return false;
-    if (error instanceof ProviderError) console.warn("[meloday] generation provider failure", { jobId, stage: row.stage, provider: error.provider, status: error.status, attempt: row.stage_attempts + 1 });
+    if (error instanceof ProviderError) console.warn("[meloday] generation provider failure", { jobId, stage: row.stage, provider: error.provider, status: error.status, attempt: row.stage_attempts + 1, ...error.musicDiagnostic });
     if (error instanceof ProviderError && error.retryable && row.stage_attempts < 1) {
       db.prepare("UPDATE generation_jobs SET status = 'queued', error_message = ?, updated_at = ? WHERE id = ?")
         .run("服务暂时没有响应，正在自动重试本阶段。", new Date().toISOString(), jobId);

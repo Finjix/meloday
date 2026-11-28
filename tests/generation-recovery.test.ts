@@ -207,7 +207,8 @@ test("a cancelled in-flight task cannot attach its late response or unlock a new
   assert.deepEqual(repo.listUnfinishedGenerations(author.id).map(task => task.id), [replacement.id]);
 });
 
-test("Guangzhou music tries each gateway once and manual recovery resumes music on the backup", async () => {
+test("Guangzhou music tries each gateway once and manual recovery resumes music on the backup", async (t) => {
+  const warnings = t.mock.method(console, "warn", () => {});
   const author = user();
   const job = unscheduled(author.id);
   await generation.runGenerationStage(job.id);
@@ -237,6 +238,12 @@ test("Guangzhou music tries each gateway once and manual recovery resumes music 
   assert.equal(failed.stage, "music");
   assert.equal(failed.audioAssetId, null);
   assert.match(failed.errorMessage!, /音乐生成服务.*HTTP 524.*音乐阶段/);
+  assert.match(failed.errorMessage!, /备用入口，发送音乐生成请求，耗时 \d+ 毫秒/);
+  const recorded = warnings.mock.calls.map(call => call.arguments[1]);
+  assert.deepEqual(recorded.map(event => [event.entrance, event.operation, event.attempt]), [
+    ["主入口", "发送音乐生成请求", 1], ["备用入口", "发送音乐生成请求", 2],
+  ]);
+  assert.ok(recorded.every(event => event.elapsedMs >= 0 && event.attemptMs >= event.elapsedMs));
   assert.deepEqual(calls, [primary + musicPath, backup + musicPath]);
 
   const retry = await generation.retryGeneration(job.id, author.id);
@@ -312,12 +319,108 @@ test("music generation and downloads reject 302 and 307 without following the re
         return new Response(null, { status, headers: { location: redirectUrl } });
       };
       await assert.rejects(generateMusic(DEFAULT_AGENT_STATE.musicDirection), (error) =>
-        error instanceof ProviderError && error.status === 502 && !error.retryable && error.message.includes("重定向"));
+        error instanceof ProviderError && error.status === 502 && !error.retryable &&
+        error.musicDiagnostic?.upstreamHttpStatus === status && error.message.includes(`重定向（上游 HTTP ${status}）`));
       const expected = [{ url: generationUrl, method: "POST", hasAuthorization: true, redirect: "manual" }];
       if (phase === "download") expected.push({ url: downloadUrl, method: "GET", hasAuthorization: false, redirect: "manual" });
       assert.deepEqual(requests, expected, `${phase} HTTP ${status}`);
     }
   }
+});
+
+test("reported upstream HTTP status is the actual response from the music endpoint or download", async () => {
+  config.providerMode = "real";
+  const downloadUrl = "https://127.0.0.1/example.mp3";
+  for (const status of [401, 429, 500, 503, 524]) {
+    for (const operation of ["发送音乐生成请求", "下载返回的音频"]) {
+      globalThis.fetch = async (_input, init) => {
+        if (operation === "下载返回的音频" && init?.method === "POST") return Response.json({ data: { audio: downloadUrl } });
+        return new Response("private upstream detail", { status });
+      };
+      await assert.rejects(generateMusic(DEFAULT_AGENT_STATE.musicDirection), error => {
+        assert.ok(error instanceof ProviderError);
+        assert.equal(error.musicDiagnostic?.operation, operation);
+        assert.equal(error.musicDiagnostic?.upstreamHttpStatus, status);
+        assert.equal(error.retryable, status !== 401);
+        assert.ok(error.message.includes(`上游 HTTP ${status}`));
+        assert.doesNotMatch(error.message, /private upstream detail/);
+        return true;
+      });
+    }
+  }
+});
+
+test("music transport failures reveal only safe native categories and allowlisted cause codes", async () => {
+  config.providerMode = "real";
+  config.tokenHubBaseUrl = primary;
+  const privateText = "https://private.example/song?key=secret-diary-input";
+  const withCode = (code: string) => new TypeError("fetch failed", { cause: Object.assign(new Error(privateText), { code }) });
+  const cases: Array<[Error, string, number]> = [
+    [new TypeError("Illegal invocation: " + privateText), "运行时调用方式无效", 502],
+    [new TypeError("Unsupported redirect mode: " + privateText), "运行时拒绝请求", 502],
+    [new Error("Cannot perform I/O on behalf of a different request. " + privateText), "跨请求 I/O 受限", 502],
+    [withCode("ENOTFOUND"), "DNS 解析失败（ENOTFOUND）", 502],
+    [withCode("ERR_TLS_CERT_ALTNAME_INVALID"), "TLS 握手或证书验证失败（ERR_TLS_CERT_ALTNAME_INVALID）", 502],
+    [withCode("ECONNRESET"), "连接已断开（ECONNRESET）", 502],
+    [new Error("Network connection lost. " + privateText), "连接已断开", 502],
+    [new DOMException(privateText, "AbortError"), "请求已中止", 504],
+    [new DOMException(privateText, "TimeoutError"), "请求超时", 504],
+    [withCode("UND_ERR_CONNECT_TIMEOUT"), "请求超时（UND_ERR_CONNECT_TIMEOUT）", 504],
+    [Object.assign(withCode(privateText), { name: privateText }), "TypeError", 502],
+  ];
+  let sends = 0;
+  for (const [failure, label, status] of cases) {
+    globalThis.fetch = async () => { sends++; throw failure; };
+    await assert.rejects(generateMusic(DEFAULT_AGENT_STATE.musicDirection, undefined, true), error => {
+      assert.ok(error instanceof ProviderError);
+      assert.equal(error.status, status);
+      assert.equal(error.retryable, true);
+      assert.equal(error.musicDiagnostic?.transport, label);
+      assert.equal(error.musicDiagnostic?.entrance, "备用入口");
+      assert.equal(error.musicDiagnostic?.operation, "发送音乐生成请求");
+      assert.equal(error.musicDiagnostic?.upstreamHttpStatus, undefined);
+      assert.match(error.message, /未收到上游 HTTP 响应/);
+      assert.ok(error.message.includes(label));
+      assert.doesNotMatch(error.message + JSON.stringify(error.musicDiagnostic), /https?:|private\.example|secret-diary-input|local-test-only/);
+      return true;
+    });
+  }
+  assert.equal(sends, cases.length);
+});
+
+test("music distinguishes local preparation, response streams and URL downloads without exposing their contents", async () => {
+  config.providerMode = "real";
+  const direction = DEFAULT_AGENT_STATE.musicDirection;
+  const privateUrl = "https://127.0.0.1/music?token=private-link";
+  const connectionLost = new Error("Network connection lost. " + privateUrl);
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests++;
+    return new Response(new ReadableStream({ start(controller) { controller.error(connectionLost); } }));
+  };
+  await assert.rejects(generateMusic({ ...direction, instruments: null! }), error =>
+    error instanceof ProviderError && error.musicDiagnostic?.operation === "准备音乐参数" && error.musicDiagnostic.transport === "TypeError");
+  assert.equal(requests, 0);
+  await assert.rejects(generateMusic(direction), error =>
+    error instanceof ProviderError && error.musicDiagnostic?.operation === "读取返回的音频数据" &&
+    error.musicDiagnostic.transport === "连接已断开" && error.message.includes("已收到上游 HTTP 200"));
+  assert.equal(requests, 1);
+
+  globalThis.fetch = async (_input, init) => {
+    requests++;
+    if (init?.method === "POST") return Response.json({ data: { status: 2, audio: privateUrl } });
+    throw connectionLost;
+  };
+  await assert.rejects(generateMusic(direction), error => {
+    assert.ok(error instanceof ProviderError);
+    assert.equal(error.musicDiagnostic?.entrance, "自定义入口");
+    assert.equal(error.musicDiagnostic?.operation, "下载返回的音频");
+    assert.match(error.message, /下载返回的音频失败，连接已断开/);
+    assert.match(error.message, /未收到上游 HTTP 响应/);
+    assert.doesNotMatch(error.message + JSON.stringify(error.musicDiagnostic), /https?:|127\.0\.0\.1|private-link/);
+    return true;
+  });
+  assert.equal(requests, 3);
 });
 
 test("inline audio is decoded across network chunks and only complete successful audio is accepted", async () => {
@@ -340,7 +443,8 @@ test("inline audio is decoded across network chunks and only complete successful
   globalThis.fetch = async () => Response.json({ data: { status: 1, audio } });
   await assert.rejects(generateMusic(direction), (error) => error instanceof ProviderError && !error.retryable && /完整音频/.test(error.message));
   globalThis.fetch = async () => Response.json({ data: { status: 2, audio }, base_resp: { status_code: 1, status_msg: "untrusted details" } });
-  await assert.rejects(generateMusic(direction), (error) => error instanceof ProviderError && !error.message.includes("untrusted details"));
+  await assert.rejects(generateMusic(direction), (error) => error instanceof ProviderError && error.status === 502 &&
+    error.musicDiagnostic?.upstreamHttpStatus === 200 && !/untrusted details|上游 HTTP 502/.test(error.message));
   globalThis.fetch = async () => Response.json({ data: { status: 2, audio: "a".repeat(70001) } });
   await assert.rejects(generateMusic(direction), /音频格式/);
 });

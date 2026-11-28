@@ -1,8 +1,17 @@
 import { HttpError } from "./errors";
 import { config, assertProviderConfiguration } from "./config";
 
+export type MusicDiagnostic = {
+  entrance: "主入口" | "备用入口" | "自定义入口";
+  operation: "准备音乐参数" | "发送音乐生成请求" | "读取返回的音频数据" | "下载返回的音频";
+  elapsedMs: number;
+  attemptMs: number;
+  upstreamHttpStatus?: number;
+  transport?: string;
+};
+
 export class ProviderError extends HttpError {
-  constructor(public readonly provider: string, public readonly status: number, message: string, public readonly retryable = false) {
+  constructor(public readonly provider: string, public readonly status: number, message: string, public readonly retryable = false, public readonly musicDiagnostic?: MusicDiagnostic) {
     super(status, `PROVIDER_${provider.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}`, message);
     this.name = "ProviderError";
   }
@@ -13,15 +22,17 @@ export function safeText(value: unknown): string {
 }
 
 export function upstreamError(provider: string, service: string, status: number): ProviderError {
-  if (status >= 300 && status < 400) {
-    return new ProviderError(provider, 502, `${service}返回了重定向，无法读取结果。`);
-  }
-  if (provider === "minimax-music" && (status === 504 || status === 524)) {
-    return new ProviderError(provider, status, `${service}网关等待超时（HTTP ${status}），可稍后重试音乐阶段。`, true);
-  }
+  const isMusic = provider === "minimax-music";
+  const http = isMusic ? `（上游 HTTP ${status}）` : "";
+  const redirect = status >= 300 && status < 400;
   const retryable = status === 408 || status === 429 || status >= 500;
-  const message = retryable ? `${service}暂时没有响应，请稍后重试。` : `${service}暂时不可用，请稍后再来。`;
-  return new ProviderError(provider, status, message, retryable);
+  let message = retryable ? `${service}暂时没有响应${http}，请稍后重试。` : `${service}暂时不可用${http}，请稍后再来。`;
+  if (redirect) message = `${service}返回了重定向${http}，无法读取结果。`;
+  else if (isMusic && (status === 401 || status === 403)) message = `${service}未接受本次授权${http}。`;
+  else if (isMusic && status === 429) message = `${service}限制了请求频率${http}，请稍后重试。`;
+  else if (isMusic && (status === 504 || status === 524)) message = `${service}网关等待超时${http}，可稍后重试音乐阶段。`;
+  else if (isMusic && status >= 500) message = `${service}返回错误${http}，请稍后重试。`;
+  return new ProviderError(provider, redirect ? 502 : status, message, retryable);
 }
 
 export function providerSignal(cancel?: AbortSignal, timeoutMs = config.generationTimeoutMs): AbortSignal {
@@ -33,6 +44,82 @@ export function connectionError(provider: string, service: string, error: unknow
   if (error instanceof ProviderError) return error;
   const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
   return new ProviderError(provider, timedOut ? 504 : 502, timedOut ? `${service}响应超时。` : `无法连接${service}。`, true);
+}
+
+type TransportRule = { label: string; codes: string[]; names?: string[]; pattern: RegExp; status?: 504 };
+const musicTransportRules: TransportRule[] = [
+  {
+    label: "请求超时", status: 504, names: ["TimeoutError"],
+    codes: ["ETIMEDOUT", "ESOCKETTIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"],
+    pattern: /\b(?:operation|connection|request|socket) (?:has )?timed out\b/i,
+  },
+  {
+    label: "请求已中止", status: 504, names: ["AbortError"], codes: ["ABORT_ERR", "UND_ERR_ABORTED", "ECANCELED"],
+    pattern: /\b(?:operation|request) (?:was |has been )?aborted\b/i,
+  },
+  {
+    label: "跨请求 I/O 受限", codes: [],
+    pattern: /I\/O.{0,120}(?:different|another) request|one request handler.{0,120}(?:another|different) request/i,
+  },
+  {
+    label: "运行时调用方式无效", codes: ["ERR_INVALID_THIS"],
+    pattern: /illegal invocation|incorrect .this. reference|incompatible receiver/i,
+  },
+  {
+    label: "运行时拒绝请求", names: ["NotSupportedError", "InvalidStateError", "SecurityError"],
+    codes: ["ERR_INVALID_ARG_TYPE", "ERR_INVALID_ARG_VALUE", "ERR_INVALID_URL", "ERR_INVALID_CHAR", "UND_ERR_INVALID_ARG"],
+    pattern: /unsupported (?:redirect|cache|method|scheme)|redirect mode|invalid (?:url|header)|not a valid (?:url|arguments?|http header)|not implemented|not supported/i,
+  },
+  {
+    label: "DNS 解析失败", codes: ["ENOTFOUND", "EAI_AGAIN", "EAI_FAIL", "ENODATA"],
+    pattern: /DNS (?:lookup|resolution) (?:failed|error)|could not resolve host|getaddrinfo (?:ENOTFOUND|EAI_AGAIN)/i,
+  },
+  {
+    label: "TLS 握手或证书验证失败",
+    codes: ["CERT_HAS_EXPIRED", "CERT_NOT_YET_VALID", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN",
+      "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "ERR_TLS_CERT_ALTNAME_INVALID", "ERR_SSL_WRONG_VERSION_NUMBER", "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE"],
+    pattern: /(?:TLS|SSL)(?:\/TLS)? (?:handshake|certificate|connection) (?:failed|error)|certificate (?:has expired|verify failed|validation failed)|self[- ]signed certificate/i,
+  },
+  {
+    label: "连接被拒绝或不可达", codes: ["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH"],
+    pattern: /connection refused|(?:host|network) is unreachable/i,
+  },
+  {
+    label: "连接已断开", codes: ["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "ERR_STREAM_PREMATURE_CLOSE"],
+    pattern: /connection (?:was |has been )?(?:lost|reset|closed)|socket hang up|other side closed|peer disconnected|premature close/i,
+  },
+];
+
+function musicTransportFailure(error: unknown) {
+  type Cause = { code?: unknown; name?: unknown; message?: unknown; cause?: unknown };
+  const causes: Cause[] = [];
+  for (let current = error; current && typeof current === "object" && causes.length < 4; current = (current as Cause).cause) {
+    causes.push(current as Cause);
+  }
+  // Native messages may contain a URL, headers, or a request body. Only return fixed labels and exact allowlisted codes.
+  for (const { code } of causes) {
+    const rule = typeof code === "string" && musicTransportRules.find(rule => rule.codes.includes(code));
+    if (rule) return { label: `${rule.label}（${code}）`, status: rule.status ?? 502 };
+  }
+  for (const rule of musicTransportRules) {
+    if (causes.some(({ name, message }) => (typeof name === "string" && rule.names?.includes(name)) || (typeof message === "string" && rule.pattern.test(message.slice(0, 512))))) {
+      return { label: rule.label, status: rule.status ?? 502 };
+    }
+  }
+  const nativeType = [TypeError, RangeError, SyntaxError, ReferenceError, URIError, EvalError, AggregateError, DOMException, Error].find(type => error instanceof type);
+  return { label: nativeType?.name ?? "未知异常类型", status: 502 };
+}
+
+export function musicRequestError(error: unknown, context: MusicDiagnostic): ProviderError {
+  const location = `${context.entrance}，${context.operation}，耗时 ${context.elapsedMs} 毫秒`;
+  if (error instanceof ProviderError) {
+    return new ProviderError(error.provider, error.status, `${error.message.replace(/。$/, "")}（${location}）。`, error.retryable, context);
+  }
+  const failure = musicTransportFailure(error);
+  const http = context.upstreamHttpStatus !== undefined ? `，已收到上游 HTTP ${context.upstreamHttpStatus}`
+    : context.operation === "准备音乐参数" ? "" : "，未收到上游 HTTP 响应";
+  const message = `${context.operation}失败，${failure.label}（${context.entrance}${http}，耗时 ${context.elapsedMs} 毫秒）。`;
+  return new ProviderError("minimax-music", failure.status, message, true, { ...context, transport: failure.label });
 }
 
 export async function tokenHubChat(system: string, user: string, maxTokens = 1600, cancel?: AbortSignal): Promise<string> {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { runAgentPrompt } from "@/server/agent-prompt";
-import { connectionError, providerSignal, ProviderError, safeText, tokenHubChat, upstreamError } from "./tokenhub";
+import { connectionError, musicRequestError, providerSignal, ProviderError, safeText, tokenHubChat, upstreamError, type MusicDiagnostic } from "./tokenhub";
 import { config, assertProviderConfiguration } from "./config";
 import { MAX_DIARY_BODY_LENGTH, type AgentReply, type AgentState, type ChatMessage, type DiaryDraft, type DiaryCard, type MusicDirection } from "@/lib/types";
 
@@ -206,8 +206,9 @@ export function assertSafeProviderDownloadUrl(value: string): URL {
   return url;
 }
 
-async function readProviderDownload(urlText: string, signal: AbortSignal, allowedMimeTypes: readonly string[], provider: string, failureMessage: string): Promise<{ buffer: Buffer; mimeType: string }> {
+async function readProviderDownload(urlText: string, signal: AbortSignal, allowedMimeTypes: readonly string[], provider: string, failureMessage: string, onResponse?: (status: number) => void): Promise<{ buffer: Buffer; mimeType: string }> {
   const response = await fetch(assertSafeProviderDownloadUrl(urlText), { signal, redirect: "manual" });
+  onResponse?.(response.status);
   if (!response.ok) throw upstreamError(provider, provider === "minimax-music" ? "音乐下载服务" : "媒体下载服务", response.status);
   const mimeType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
   if (!allowedMimeTypes.includes(mimeType)) throw new ProviderError(provider, 502, "媒体服务返回了不受支持的文件类型。");
@@ -361,27 +362,42 @@ function fakeCover(): GeneratedFile {
 
 export async function generateMusic(direction: MusicDirection, cancel?: AbortSignal, preferBackup = false): Promise<GeneratedFile> {
   if (config.providerMode === "fake") return { buffer: silentWav(), mimeType: "audio/wav", extension: "wav" };
-  assertProviderConfiguration();
-  const signal = providerSignal(cancel);
+  // Only Tencent's documented Guangzhou primary can fail over with the same key.
+  const base = preferBackup && config.tokenHubBaseUrl === GUANGZHOU_TOKENHUB ? GUANGZHOU_BACKUP : config.tokenHubBaseUrl;
+  const entrance = base === GUANGZHOU_TOKENHUB ? "主入口" : base === GUANGZHOU_BACKUP ? "备用入口" : "自定义入口";
+  const started = Date.now();
+  let stepStarted = started;
+  let operation: MusicDiagnostic["operation"] = "准备音乐参数";
+  let upstreamHttpStatus: number | undefined;
+  function startStep(step: MusicDiagnostic["operation"]) {
+    stepStarted = Date.now();
+    operation = step;
+  }
   try {
-    // Only Tencent's documented Guangzhou primary can fail over with the same key.
-    const base = preferBackup && config.tokenHubBaseUrl === GUANGZHOU_TOKENHUB ? GUANGZHOU_BACKUP : config.tokenHubBaseUrl;
-    const response = await fetch(`${base}/wand/minimax-music/generation`, {
+    if (!config.tokenHubApiKey) throw new ProviderError("minimax-music", 503, "音乐生成服务尚未配置。");
+    const init: RequestInit = {
       method: "POST",
-      headers: { Authorization: `Bearer ${config.tokenHubApiKey}`, "Content-Type": "application/json" },
+      headers: new Headers({ Authorization: `Bearer ${config.tokenHubApiKey}`, "Content-Type": "application/json" }),
       body: JSON.stringify({ model: config.musicModel, prompt: `${direction.style}, ${direction.mood}, ${direction.tempo}, ${direction.instruments.join(", ")}`, is_instrumental: true, output_format: "hex", audio_setting: { sample_rate: 44100, bitrate: 256000, format: "mp3" } }),
       redirect: "manual",
-      signal,
-    });
+      signal: providerSignal(cancel),
+    };
+    startStep("发送音乐生成请求");
+    const response = await fetch(`${base}/wand/minimax-music/generation`, init);
+    upstreamHttpStatus = response.status;
     if (!response.ok) throw upstreamError("minimax-music", "音乐生成服务", response.status);
+    startStep("读取返回的音频数据");
     const audio = await readMusicAudio(response);
     if (typeof audio === "string") {
-      const downloaded = await readProviderDownload(audio, providerSignal(cancel, Math.min(config.generationTimeoutMs, 90000)), ["audio/mpeg", "audio/wav"], "minimax-music", "音乐文件下载失败。");
+      startStep("下载返回的音频");
+      upstreamHttpStatus = undefined;
+      const downloaded = await readProviderDownload(audio, providerSignal(cancel, Math.min(config.generationTimeoutMs, 90000)), ["audio/mpeg", "audio/wav"], "minimax-music", "音乐文件下载失败。", status => { upstreamHttpStatus = status; });
       return { buffer: downloaded.buffer, mimeType: downloaded.mimeType, extension: downloaded.mimeType === "audio/wav" ? "wav" : "mp3" };
     }
     return { buffer: audio, mimeType: "audio/mpeg", extension: "mp3" };
   } catch (error) {
-    throw connectionError("minimax-music", "音乐服务", error);
+    const now = Date.now();
+    throw musicRequestError(error, { entrance, operation, upstreamHttpStatus, elapsedMs: Math.max(0, now - stepStarted), attemptMs: Math.max(0, now - started) });
   }
 }
 
