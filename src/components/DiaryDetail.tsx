@@ -4,12 +4,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch, formatDate, mediaUrl } from "@/lib/client";
-import type { DiaryEntry, DiaryRegeneration, DiaryRevision } from "@/lib/types";
+import { apiFetch, ApiClientError, formatDate, mediaUrl } from "@/lib/client";
+import { MAX_DIARY_BODY_LENGTH, type DiaryEntry, type DiaryRegeneration, type DiaryRevision } from "@/lib/types";
+import { describeMood } from "@/lib/diary-mood";
+import { validateImageFile } from "@/lib/image-file";
 import { AudioPlayer } from "./AudioPlayer";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ImagePreview } from "./ImagePreview";
 import { AppIcon } from "./AppIcon";
+import { ShareDiaryButton } from "./ShareDiaryButton";
 
 const revisionLabels: Record<DiaryRevision["reason"], string> = {
   edit: "文字或照片修改前", music: "音乐更新前", cover: "封面更新前", restore: "恢复版本前",
@@ -24,7 +27,7 @@ export function DiaryDetail({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ title: "", summary: "", body: "" });
+  const [form, setForm] = useState({ title: "", summary: "", body: "", updatedAt: "" });
   const [feedback, setFeedback] = useState("");
   const [job, setJob] = useState<DiaryRegeneration | null>(null);
   const [error, setError] = useState("");
@@ -60,12 +63,16 @@ export function DiaryDetail({ id }: { id: string }) {
   }, [jobId, jobStatus, refresh]);
 
   const saveText = async () => {
+    if (!entry) return;
     setBusy(true); setError("");
     try {
-      const next = await apiFetch<DiaryEntry>(`/api/diaries/${id}`, { method: "PATCH", body: JSON.stringify(form) });
+      const next = await apiFetch<DiaryEntry>(`/api/diaries/${id}`, { method: "PATCH", body: JSON.stringify({ ...form, updatedAt: entry.updatedAt }) });
       setEntry(next); setEditing(false);
       setRevisions(await apiFetch<DiaryRevision[]>(`/api/diaries/${id}/revisions`));
-    } catch (err) { setError(err instanceof Error ? err.message : "修改没有保存成功。"); }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "修改没有保存成功。");
+      if (err instanceof ApiClientError && err.code === "DIARY_CHANGED") await refresh().catch(() => undefined);
+    }
     finally { setBusy(false); }
   };
 
@@ -90,6 +97,12 @@ export function DiaryDetail({ id }: { id: string }) {
   };
 
   const upload = async (file: File) => {
+    const invalid = validateImageFile(file, "photo");
+    if (invalid) {
+      setError(invalid);
+      if (photoInput.current) photoInput.current.value = "";
+      return;
+    }
     const formData = new FormData(); formData.set("photo", file);
     setBusy(true); setError("");
     try {
@@ -106,14 +119,6 @@ export function DiaryDetail({ id }: { id: string }) {
     finally { setBusy(false); }
   };
 
-  const togglePublish = async () => {
-    if (!entry) return;
-    setBusy(true); setError("");
-    try { setEntry(await apiFetch<DiaryEntry>(`/api/diaries/${id}/${entry.publishedAt ? "unpublish" : "publish"}`, { method: "POST" })); }
-    catch (err) { setError(err instanceof Error ? err.message : "公开状态更新失败。"); }
-    finally { setBusy(false); }
-  };
-
   const remove = async () => {
     setBusy(true); setError("");
     try { await apiFetch(`/api/diaries/${id}`, { method: "DELETE" }); router.replace("/diary"); }
@@ -126,26 +131,34 @@ export function DiaryDetail({ id }: { id: string }) {
   const audio = mediaUrl(entry.audioAssetId);
   const photo = mediaUrl(entry.photoAssetId);
   const generating = job?.status === "queued" || job?.status === "running";
+  const mood = describeMood(entry.musicDirection.mood);
 
   return <div className="page-scroll detail-page">
     <div className="detail-actions detail-actions-top">
       <Link href="/diary" className="button button-ghost"><AppIcon name="arrowLeft" />日记本</Link>
       <button className="button button-ghost danger-border detail-delete-button" onClick={() => setConfirmOpen(true)} disabled={busy} aria-label="删除这一页" title="删除这一页"><AppIcon name="trash" /></button>
-      <button className="button button-primary" onClick={() => void togglePublish()} disabled={busy}><AppIcon name={entry.publishedAt ? "lock" : "share"} />{entry.publishedAt ? "取消分享" : "分享"}</button>
+      <ShareDiaryButton entry={entry} onChange={setEntry} disabled={busy} />
     </div>
     {error && <div className="notice" role="alert">{error}</div>}
     <article className="saved-card">
       <div className="saved-cover">{cover ? <ImagePreview src={cover} alt="音乐日记封面" className="image-preview-fill"><Image src={cover} alt="音乐日记封面" fill sizes="(max-width: 700px) 310px, 300px" unoptimized /></ImagePreview> : <div className="cover-placeholder"><AppIcon name="disc" /></div>}</div>
-      <div className="saved-main"><span className="eyebrow">{formatDate(entry.createdAt)}</span><h1>{entry.title}</h1><p className="saved-summary">{entry.summary}</p>{audio && <AudioPlayer src={audio} />}</div>
+      <div className="saved-main"><span className="eyebrow">{formatDate(entry.createdAt)}</span><h1>{entry.title}</h1><p className="saved-summary">{entry.summary}</p>
+        {entry.musicDirection.mood && <details><summary>音乐心情 · {mood.primary}{mood.intensity && `（${mood.intensity}）`}</summary>
+          <p>{entry.musicDirection.mood}</p>
+        </details>}
+        {audio && <AudioPlayer src={audio} />}</div>
     </article>
 
     <section className="diary-editor-panel" aria-label="日记正文与编辑">
-      <div className="diary-section-heading"><h2>日记正文</h2><button className="button button-ghost" type="button" onClick={() => { setForm({ title: entry.title, summary: entry.summary, body: entry.body }); setEditing(!editing); }} disabled={busy}><AppIcon name={editing ? "close" : "edit"} />{editing ? "取消" : "编辑文字"}</button></div>
+      <div className="diary-section-heading"><h2>日记正文</h2><button className="button button-ghost" type="button" onClick={() => { setForm({ title: entry.title, summary: entry.summary, body: entry.body, updatedAt: entry.updatedAt }); setEditing(!editing); }} disabled={busy}><AppIcon name={editing ? "close" : "edit"} />{editing ? "取消" : "编辑文字"}</button></div>
       {editing ? <form onSubmit={(event) => { event.preventDefault(); void saveText(); }} className="diary-edit-form">
         <label>标题<input value={form.title} maxLength={100} required onChange={(event) => setForm({ ...form, title: event.target.value })} /></label>
         <label>摘要<textarea value={form.summary} maxLength={300} rows={2} onChange={(event) => setForm({ ...form, summary: event.target.value })} /></label>
-        <label>正文<textarea value={form.body} maxLength={10000} rows={9} required onChange={(event) => setForm({ ...form, body: event.target.value })} /></label>
-        <button className="button button-primary" disabled={busy} type="submit"><AppIcon name="check" />{busy ? "正在保存…" : "保存修改"}</button>
+        <label>正文<textarea value={form.body} maxLength={Math.max(MAX_DIARY_BODY_LENGTH, entry.body.length)} rows={9} required onChange={(event) => setForm({ ...form, body: event.target.value })} /></label>
+        {form.updatedAt !== entry.updatedAt && <details open><summary>查看已保存的最新版本</summary>
+          <strong>{entry.title}</strong><p>{entry.summary}</p><p className="diary-body-text">{entry.body}</p>
+        </details>}
+        <button className="button button-primary" disabled={busy} type="submit"><AppIcon name="check" />{busy ? "正在保存…" : form.updatedAt !== entry.updatedAt ? "确认用我的文字覆盖" : "保存修改"}</button>
       </form> : <p className="diary-body-text">{entry.body}</p>}
     </section>
 

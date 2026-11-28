@@ -41,11 +41,12 @@ export async function PATCH(request: Request, context: RouteContext) {
     const title = body.title;
     const summary = body.summary;
     const text = body.body;
+    const version = body.updatedAt;
     if (typeof title !== "string" || !title.trim() || title.trim().length > 100 ||
         typeof summary !== "string" || summary.trim().length > 300 ||
-        typeof text !== "string" || !text.trim() || text.trim().length > 10000) {
+        typeof text !== "string" || !text.trim() || (version !== undefined && typeof version !== "string")) {
       throw new HttpError(400, "INVALID_DIARY", "标题、摘要或正文不符合长度要求。");
     }
-    return ok(editDiaryEntry(id, user.id, { title: title.trim(), summary: summary.trim(), body: text.trim() }));
+    return ok(editDiaryEntry(id, user.id, { title: title.trim(), summary: summary.trim(), body: text.trim() }, version));
   } catch (error) { return apiError(error); }
 }

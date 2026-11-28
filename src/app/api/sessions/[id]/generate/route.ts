@@ -22,7 +22,7 @@ export async function POST(request: Request, context: RouteContext) {
     assertSameOrigin(request);
     const user = requireRequestUser(request);
     const { id } = await context.params;
-    const body = requireJsonObject(await request.json().catch(() => ({})));
+    const body = requireJsonObject(request.body ? await request.json() : {});
     const feedback = typeof body.feedback === "string" ? body.feedback.trim().slice(0, 1000) : null;
     return ok(await beginGeneration(id, user.id, feedback));
   } catch (error) {

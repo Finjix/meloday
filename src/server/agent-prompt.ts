@@ -83,7 +83,7 @@ export async function runAgentPrompt(systemPrompt: string, prompt: string): Prom
   try {
     await Promise.race([
       session.prompt(prompt),
-      new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new ProviderError("tokenhub", 504, "文本服务响应超时。")), config.generationTimeoutMs); }),
+      new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new ProviderError("tokenhub", 504, "文本服务响应超时。")), Math.min(config.generationTimeoutMs, 60000)); }),
     ]);
     return output;
   } finally {

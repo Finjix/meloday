@@ -1,0 +1,22 @@
+.preview {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  margin: auto;
+  overflow: auto;
+  border: 0;
+  border-radius: 15px;
+  padding: 24px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 18px 44px #0a1b1255;
+  text-align: left;
+}
+
+.preview::backdrop { background: rgba(23, 45, 37, .68); }
+.preview h2 { margin: 0 0 8px; font-size: 22px; }
+.preview p { margin: 8px 0; font-size: 14px; line-height: 1.6; }
+.card { margin: 16px 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+.card h3 { margin: 8px 0; font-size: 18px; }
+.author { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.author img { border-radius: 50%; object-fit: cover; }
+.cover { display: block; margin: 10px 0; border-radius: 8px; object-fit: cover; }

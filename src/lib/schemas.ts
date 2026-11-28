@@ -1,14 +1,15 @@
 import { z } from "zod";
 import { HttpError } from "@/server/errors";
 
+const password = z.string({ error: "请填写密码。" }).min(8, "密码至少需要 8 位。").max(128, "密码最多可填写 128 位。");
 const credentialsSchema = z.object({
-  username: z.string().min(2).max(24),
-  password: z.string().min(8).max(128),
+  username: z.string({ error: "请填写用户名。" }).trim().min(2, "用户名至少需要 2 位。").max(24, "用户名最多可填写 24 位。"),
+  password,
 });
 
 export const registerSchema = credentialsSchema.extend({
   username: z.string().min(2, "用户名至少需要 2 位。").max(8, "用户名最多只能有 8 位。"),
-  confirmPassword: z.string().min(8).max(128),
+  confirmPassword: password,
 }).refine((input) => input.password === input.confirmPassword, {
   path: ["confirmPassword"],
   message: "两次输入的密码不一致。",
@@ -16,7 +17,14 @@ export const registerSchema = credentialsSchema.extend({
 
 export const loginSchema = credentialsSchema;
 
+export const recoverySchema = credentialsSchema.extend({
+  code: z.string({ error: "请填写恢复码。" }).trim().min(1, "请填写恢复码。").max(64, "请核对恢复码。"),
+});
+
+export const recoverySetupSchema = z.object({ password });
+
 export const messageSchema = z.object({
+  clientMessageId: z.uuid("消息标识无效，请重新发送。").optional(),
   content: z.string().trim().min(1, "请先写下一点今天的故事。").max(5000, "这次内容有些长，可以分几次告诉我。"),
 });
 
@@ -25,8 +33,8 @@ export const regenerateSchema = z.object({
 });
 
 export const profileSchema = z.object({
-  displayName: z.string().trim().min(1).max(40).optional(),
-  agentName: z.string().trim().min(1).max(24).optional(),
+  displayName: z.string({ error: "请填写公开昵称。" }).trim().min(1, "请填写公开昵称。").max(40, "公开昵称最多可填写 40 个字。").optional(),
+  agentName: z.string({ error: "请填写称呼。" }).trim().min(1, "请填写希望 Meloday 使用的称呼。").max(24, "称呼最多可填写 24 个字。").optional(),
 });
 
 export function parseOrThrow<T>(schema: z.ZodType<T>, value: unknown): T {

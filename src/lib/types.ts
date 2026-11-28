@@ -47,6 +47,7 @@ export type DiaryDraft = {
 
 export type ChatMessage = {
   id: string;
+  clientMessageId?: string | null;
   role: "user" | "agent";
   content: string;
   createdAt: string;
@@ -71,8 +72,10 @@ export type SessionSnapshot = {
   photoAssetId: string | null;
 };
 
-export type GenerationStatus = "queued" | "running" | "succeeded" | "failed";
+export type GenerationStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type GenerationStage = "finalizing" | "music" | "cover" | "complete";
+
+export const MAX_DIARY_BODY_LENGTH = 30_000;
 
 export type DiaryCard = {
   title: string;
@@ -133,11 +136,7 @@ export type CommunityItem = {
   publishedAt: string;
 };
 
-export type SharedDiaryEntry = Pick<DiaryEntry, "id" | "title" | "summary" | "body" | "audioAssetId" | "coverAssetId" | "createdAt"> & {
-  authorName: string;
-  authorAvatarAssetId: string | null;
-  publishedAt: string;
-};
+export type SharedDiaryEntry = Omit<CommunityItem, "entryId"> & { id: string };
 
 export const DEFAULT_AGENT_STATE: AgentState = {
   event: "",

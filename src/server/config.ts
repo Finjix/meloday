@@ -31,7 +31,7 @@ export const config = {
   musicModel: process.env.TOKENHUB_MUSIC_MODEL ?? "minimax-music-v3.0",
   imageModel: process.env.TOKENHUB_IMAGE_MODEL ?? "seedream-image-v5.0-flash",
   sessionTtlHours: boundedInteger("MELODAY_SESSION_TTL_HOURS", 24, 1, 168),
-  generationTimeoutMs: boundedInteger("MELODAY_GENERATION_TIMEOUT_MS", 180000, 1_000, 600_000),
+  generationTimeoutMs: boundedInteger("MELODAY_GENERATION_TIMEOUT_MS", 300000, 1_000, 600_000),
   generationMaxConcurrent: boundedInteger("MELODAY_GENERATION_MAX_CONCURRENT", 2, 1, 8),
   generationQueueLimit: boundedInteger("MELODAY_GENERATION_QUEUE_LIMIT", 20, 1, 100),
   adminToken: process.env.MELODAY_ADMIN_TOKEN ?? "",

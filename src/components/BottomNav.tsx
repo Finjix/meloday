@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { rememberHomeReturn } from "@/lib/client";
 import { AppIcon } from "./AppIcon";
 
 const items = [
@@ -17,7 +16,7 @@ export function BottomNav() {
   return <nav className="bottom-nav" aria-label="主导航">
     {items.map((item) => {
       const active = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href + "/"));
-      return <Link key={item.href} href={item.href} onClick={() => { if (pathname !== item.href) rememberHomeReturn(); }}
+      return <Link key={item.href} href={item.href}
         className={active ? "nav-item active" : "nav-item"} aria-current={active ? "page" : undefined}>
         <span className="nav-icon"><AppIcon name={item.icon} /></span>
         <span className="nav-label">{item.label}</span>

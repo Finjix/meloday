@@ -1,15 +1,16 @@
 import { config } from "./config";
 import { getDb } from "./db";
 import { getDurableStorage } from "./durable-runtime";
-import { runGenerationStage } from "./generation";
-import { runDiaryRegeneration } from "./diary-regeneration";
+import { runGeneration, runGenerationStage } from "./generation";
+import { runDiaryRegeneration, runDiaryRegenerationStage } from "./diary-regeneration";
 import { HttpError } from "./errors";
 
-const pending: Array<() => Promise<void>> = [];
-let running = 0;
+type QueueState = { pending: Array<() => Promise<void>>; running: number; recoveredDatabase?: ReturnType<typeof getDb> };
+const runtime = globalThis as typeof globalThis & { __melodayGenerationQueue?: QueueState };
+const queue = runtime.__melodayGenerationQueue ??= { pending: [], running: 0 } as QueueState;
 
 export function assertGenerationQueueCapacity(): void {
-  let active = running + pending.length;
+  let active = queue.running + queue.pending.length;
   if (getDurableStorage()) {
     const row = getDb().prepare(`
       SELECT (SELECT count(*) FROM generation_jobs WHERE status IN ('queued', 'running'))
@@ -23,18 +24,18 @@ export function assertGenerationQueueCapacity(): void {
 }
 
 export function enqueueGenerationTask(task: () => Promise<void>): void {
-  pending.push(task);
+  queue.pending.push(task);
   drain();
 }
 
 function drain(): void {
-  while (running < config.generationMaxConcurrent && pending.length) {
-    const task = pending.shift()!;
-    running += 1;
+  while (queue.running < config.generationMaxConcurrent && queue.pending.length) {
+    const task = queue.pending.shift()!;
+    queue.running += 1;
     void Promise.resolve().then(task).catch((error) => {
       console.error("[meloday] generation task failed", error instanceof Error ? error.message : "unknown error");
     }).finally(() => {
-      running -= 1;
+      queue.running -= 1;
       drain();
     });
   }
@@ -68,13 +69,29 @@ function nextJobs(limit: number): PendingJob[] {
   `).all(limit) as PendingJob[];
 }
 
+// Only the Node server startup hook resumes persisted jobs; maintenance connections never do.
+export function recoverNodeGenerationQueue(): void {
+  if (getDurableStorage()) return;
+  const db = getDb();
+  if (queue.recoveredDatabase === db) return;
+  queue.recoveredDatabase = db;
+  for (const job of nextJobs(-1)) {
+    enqueueGenerationTask(() => job.kind === "generation" ? runGeneration(job.id) : runDiaryRegeneration(job.id));
+  }
+}
+
+export async function restoreGenerationAlarm(): Promise<void> {
+  const storage = getDurableStorage();
+  if (storage && nextJobs(1).length && await storage.getAlarm() === null) await storage.setAlarm(Date.now());
+}
+
 export async function runGenerationQueueAlarm(schedule: (at: number) => Promise<void>): Promise<void> {
   const jobs = nextJobs(config.generationMaxConcurrent);
   if (!jobs.length) return;
   // Only one alarm runs per object. A previously running stage was interrupted during a
   // potentially billable provider call. Its handler reports failure instead of duplicating it.
   const results = await Promise.allSettled(jobs.map(job =>
-    job.kind === "generation" ? runGenerationStage(job.id) : runDiaryRegeneration(job.id)
+    job.kind === "generation" ? runGenerationStage(job.id) : runDiaryRegenerationStage(job.id)
   ));
   const failure = results.find(result => result.status === "rejected");
   if (failure) throw failure.reason;

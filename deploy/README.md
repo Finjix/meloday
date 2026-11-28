@@ -38,7 +38,7 @@ TOKENHUB_MUSIC_MODEL=minimax-music-v3.0
 TOKENHUB_IMAGE_MODEL=seedream-image-v5.0-flash
 ```
 
-Run `npm run db:migrate` once before starting. The process listens on `127.0.0.1:3000`; terminate it through systemd and place Nginx/TLS in front. Provider media downloads remain restricted to HTTPS on the default port, with redirects disabled and response type/size checks enforced. Example unit and reverse-proxy files are in [meloday.service.example](./meloday.service.example) and [nginx.conf.example](./nginx.conf.example).
+Run `npm run db:migrate` once before starting. Bind the Node process to `127.0.0.1:3000` with systemd. In the Nginx example, replace `diary.example.com` with the public hostname and provision its TLS certificate and private key before reloading. Port 80 redirects page visits and rejects writes. Provider downloads use HTTPS on the default port with response type and size checks. Example unit and reverse-proxy files are in [meloday.service.example](./meloday.service.example) and [nginx.conf.example](./nginx.conf.example).
 
 Schedule `npm run cleanup` daily. Back up SQLite using its backup-aware command while the service is running, then copy the media directory alongside it:
 
@@ -49,8 +49,8 @@ rsync -a --delete /srv/meloday/data/media/ /srv/meloday/backups/media/
 
 Check `curl -fsS http://127.0.0.1:3000/health` after restarts. Do not put API keys in client-side `NEXT_PUBLIC_*` variables.
 
-Keep `client_max_body_size 11m` in Nginx to accommodate a 10 MB photo plus multipart overhead. The server also bounds streamed uploads. Cookies follow the public request protocol; the reverse proxy must overwrite `X-Forwarded-Proto` and `X-Forwarded-Host`. Use TLS for production sign-in and browser speech input.
+Keep `client_max_body_size 11m` in Nginx to accommodate a 10 MB photo plus multipart overhead. The server also bounds streamed uploads. Production authentication cookies require HTTPS. The reverse proxy must overwrite `X-Forwarded-Proto` and `X-Forwarded-Host`.
 
 `TOKENHUB_IMAGE_MODEL` defaults to `seedream-image-v5.0-flash`. Configure `TOKENHUB_ALLOWED_DOWNLOAD_HOSTS` with the exact CDN hostnames returned by the music/image service. Other hosts and redirects are rejected.
 
-Only application startup recovers interrupted jobs. Maintenance commands can open the database without cancelling active generation. Orphaned media have a five-minute attachment grace period; historical revisions retain their referenced files.
+The Node server restores queued stages on startup. The Worker restores its queue alarm when its Durable Object starts and during daily cleanup. Both runtimes retain completed stages when an interrupted provider call needs a manual retry. Maintenance commands can open the database while generation runs. Orphaned media have a five-minute attachment grace period. Historical revisions retain their referenced files.

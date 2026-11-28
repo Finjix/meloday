@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test": "node --import tsx --test --test-concurrency=1 tests/core.test.ts",
+    "test": "node --import tsx --test --test-concurrency=1 \"tests/*.test.ts\"",
     "db:migrate": "tsx --env-file-if-exists=.env.local src/scripts/migrate.ts",
     "cleanup": "tsx --env-file-if-exists=.env.local src/scripts/cleanup.ts",
     "capacity:grant": "tsx --env-file-if-exists=.env.local src/scripts/grant-capacity.ts",

@@ -2,22 +2,25 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { apiFetch, mediaUrl } from "@/lib/client";
 import type { DiaryCheckinStatus, User } from "@/lib/types";
 import { useAuth } from "./AuthContext";
-import { resetHomeCache } from "./HomeApp";
+import { clearLegacyHomeCache } from "@/lib/home-drafts";
+import { validateImageFile } from "@/lib/image-file";
 import { AppIcon } from "./AppIcon";
 import { PurchaseDialog } from "./PurchaseDialog";
+import { RecoveryCodeSettings } from "./RecoveryCodeSettings";
+import { CreationPrivacy } from "./CreationPrivacy";
 
 export function MineView() {
-  const router = useRouter();
   const { refresh, logout } = useAuth();
   const [user, setUser] = useState<User | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
   const [capacity, setCapacity] = useState<{ used: number; limit: number } | null>(null);
   const [checkin, setCheckin] = useState<DiaryCheckinStatus | null>(null);
   const [agentName, setAgentName] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [fieldError, setFieldError] = useState<"agentName" | "displayName" | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [toast, setToast] = useState("");
@@ -26,7 +29,8 @@ export function MineView() {
 
   useEffect(() => {
     void apiFetch<{ user: User; capacity: { used: number; limit: number }; checkin: DiaryCheckinStatus }>("/api/profile").then((result) => {
-      setUser(result.user); setCapacity(result.capacity); setCheckin(result.checkin); setAgentName(result.user.agentName);
+      setUser(result.user); setCapacity(result.capacity); setCheckin(result.checkin);
+      setAgentName(result.user.agentName); setDisplayName(result.user.displayName);
     }).catch((err) => setNotice(err instanceof Error ? err.message : "个人资料暂时打不开。")).finally(() => setProfileLoading(false));
   }, []);
   useEffect(() => () => { if (toastTimer.current !== null) window.clearTimeout(toastTimer.current); }, []);
@@ -37,17 +41,34 @@ export function MineView() {
     toastTimer.current = window.setTimeout(() => { setToast(""); toastTimer.current = null; }, 2400);
   };
   const save = async (event: React.FormEvent) => {
-    event.preventDefault(); setBusy(true); setNotice("");
-    try { const next = await apiFetch<User>("/api/profile", { method: "PATCH", body: JSON.stringify({ agentName }) }); setUser(next); await refresh(); showToast("已经记下新的称呼了。"); } catch (err) { setNotice(err instanceof Error ? err.message : "保存失败。"); } finally { setBusy(false); }
+    event.preventDefault(); setNotice(""); setToast("");
+    if (!agentName.trim()) { setFieldError("agentName"); return; }
+    if (!displayName.trim() || displayName.trim().toLowerCase() === user?.username.toLowerCase()) { setFieldError("displayName"); return; }
+    setFieldError(null); setBusy(true);
+    try {
+      const next = await apiFetch<User>("/api/profile", { method: "PATCH", body: JSON.stringify({ agentName, displayName }) });
+      setUser(next); setAgentName(next.agentName); setDisplayName(next.displayName);
+      await refresh(); showToast("个人资料已保存。");
+    } catch (err) { setNotice(err instanceof Error ? err.message : "保存失败。"); }
+    finally { setBusy(false); }
   };
   const upload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]; if (!file) return;
-    setBusy(true); const form = new FormData(); form.set("avatar", file);
-    try { const response = await fetch("/api/profile/avatar", { method: "POST", body: form }); const payload = await response.json(); if (!response.ok) throw new Error(payload?.error?.message ?? "头像上传失败。"); setUser(payload.data); await refresh(); } catch (err) { setNotice(err instanceof Error ? err.message : "头像上传失败。"); } finally { setBusy(false); event.target.value = ""; }
+    const input = event.currentTarget;
+    const file = input.files?.[0]; if (!file) return;
+    input.value = ""; setNotice(""); setToast("");
+    const error = validateImageFile(file, "avatar");
+    if (error) { setNotice(error); return; }
+    setBusy(true);
+    const form = new FormData(); form.set("avatar", file);
+    try {
+      setUser(await apiFetch<User>("/api/profile/avatar", { method: "POST", body: form }));
+      await refresh(); showToast("头像已更新。");
+    } catch (err) { setNotice(err instanceof Error ? err.message : "头像上传失败。"); }
+    finally { setBusy(false); }
   };
   const signOut = async () => {
     setBusy(true); setNotice("");
-    try { await logout(); resetHomeCache(); router.replace("/login"); }
+    try { await logout(); clearLegacyHomeCache(); }
     catch (error) { setNotice(error instanceof Error ? error.message : "退出失败，请重试。"); setBusy(false); }
   };
 
@@ -59,7 +80,7 @@ export function MineView() {
       <div className="profile-avatar" role="img" aria-label={`${user.displayName} 的头像`}>
         {user.avatarAssetId ? <Image src={mediaUrl(user.avatarAssetId)!} alt="" fill sizes="75px" unoptimized /> : <AppIcon name="profile" />}
       </div>
-      <div><h1>{user.displayName}</h1><p>个人资料与日记设置</p></div>
+      <div><h1>{user.agentName}</h1><p>个人资料与日记设置</p></div>
     </div>
     {notice && <div className="notice" role="alert">{notice}</div>}
     {toast && <div className="notice notice-toast" role="status">{toast}</div>}
@@ -69,7 +90,10 @@ export function MineView() {
         <label className="upload-link"><AppIcon name="photo" />更换头像<input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} disabled={busy} /></label>
       </div>
       <form onSubmit={save}>
-        <label>你希望 Meloday 怎么称呼你<input value={agentName} onChange={(event) => setAgentName(event.target.value)} maxLength={24} /></label>
+        <label>你希望 Meloday 怎么称呼你<input value={agentName} aria-invalid={fieldError === "agentName"} aria-describedby={fieldError === "agentName" ? "agent-name-error" : undefined} onChange={(event) => { setAgentName(event.target.value); setFieldError(null); }} maxLength={24} /></label>
+        {fieldError === "agentName" && <p id="agent-name-error" className="form-error" role="alert">请填写希望 Meloday 使用的称呼。</p>}
+        <label>社区公开昵称<input value={displayName} aria-invalid={fieldError === "displayName"} aria-describedby={fieldError === "displayName" ? "display-name-error" : undefined} onChange={(event) => { setDisplayName(event.target.value); setFieldError(null); }} maxLength={40} /></label>
+        {fieldError === "displayName" && <p id="display-name-error" className="form-error" role="alert">请填写与登录用户名不同的公开昵称。</p>}
         <button className="button button-primary" disabled={busy}><AppIcon name="check" />{busy ? "保存中…" : "保存设置"}</button>
       </form>
     </section>
@@ -88,6 +112,8 @@ export function MineView() {
       </section>
     </div>
     {purchaseOpen && <PurchaseDialog onClose={() => setPurchaseOpen(false)} />}
+    <RecoveryCodeSettings />
+    <CreationPrivacy />
     <div className="logout-section"><button className="button button-ghost logout-button" onClick={() => void signOut()} disabled={busy}><AppIcon name="logout" />退出登录</button></div>
   </div>;
 }

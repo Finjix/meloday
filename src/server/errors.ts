@@ -26,7 +26,9 @@ export function apiError(error: unknown): NextResponse {
 }
 
 export function ok<T>(data: T, init?: ResponseInit): NextResponse {
-  return NextResponse.json({ data }, init);
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "private, no-store");
+  return NextResponse.json({ data }, { ...init, headers });
 }
 
 export function requireJsonObject(value: unknown): Record<string, unknown> {

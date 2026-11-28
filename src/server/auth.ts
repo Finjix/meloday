@@ -62,6 +62,7 @@ export function clearSessionCookie(request: Request): void {
 }
 
 export function getRequestUser(request: Request): User | null {
+  assertSecureTransport(request);
   const token = cookieValue(request.headers.get("cookie"), SESSION_COOKIE);
   return token ? getUserByAuthTokenHash(hashToken(token)) : null;
 }
@@ -78,7 +79,7 @@ export function setSessionCookie(response: Response, token: string, request?: Re
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: request ? publicRequestOrigin(request).startsWith("https:") : process.env.NODE_ENV === "production",
+    secure: process.env.NODE_ENV === "production" || Boolean(request && publicRequestOrigin(request).startsWith("https:")),
     path: "/",
     maxAge: AUTH_SESSION_DAYS * 24 * 60 * 60,
   });
@@ -87,7 +88,7 @@ export function setSessionCookie(response: Response, token: string, request?: Re
 export function clearSessionCookieOnResponse(response: Response, request?: Request): void {
   if (!("cookies" in response)) return;
   const cookieStore = (response as Response & { cookies: { set: (name: string, value: string, options: Record<string, unknown>) => void } }).cookies;
-  cookieStore.set(SESSION_COOKIE, "", { httpOnly: true, sameSite: "lax", secure: request ? publicRequestOrigin(request).startsWith("https:") : process.env.NODE_ENV === "production", path: "/", maxAge: 0 });
+  cookieStore.set(SESSION_COOKIE, "", { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" || Boolean(request && publicRequestOrigin(request).startsWith("https:")), path: "/", maxAge: 0 });
 }
 
 export function publicRequestOrigin(request: Request): string {
@@ -102,7 +103,16 @@ export function publicRequestOrigin(request: Request): string {
   }
 }
 
+function assertSecureTransport(request: Request): void {
+  if (process.env.NODE_ENV !== "production") return;
+  const url = new URL(publicRequestOrigin(request));
+  if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    throw new HttpError(403, "HTTPS_REQUIRED", "请通过 HTTPS 访问。");
+  }
+}
+
 export function assertSameOrigin(request: Request): void {
+  assertSecureTransport(request);
   const origin = request.headers.get("origin");
   if (!origin) return;
 

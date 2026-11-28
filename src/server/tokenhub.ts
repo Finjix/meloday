@@ -2,7 +2,7 @@ import { HttpError } from "./errors";
 import { config, assertProviderConfiguration } from "./config";
 
 export class ProviderError extends HttpError {
-  constructor(public readonly provider: string, public readonly status: number, message: string) {
+  constructor(public readonly provider: string, public readonly status: number, message: string, public readonly retryable = false) {
     super(status, `PROVIDER_${provider.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}`, message);
     this.name = "ProviderError";
   }
@@ -12,34 +12,40 @@ export function safeText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-export function tokenHubFailureMessage(payload: { error?: { message?: unknown }; base_resp?: { status_msg?: unknown }; message?: unknown } | null, service: string, status: number): string {
-  const detail = safeText(payload?.error?.message) || safeText(payload?.base_resp?.status_msg) || safeText(payload?.message);
-  if (detail) return detail;
-  if (status === 402) return `${service}服务未开通或额度不足，请在 TokenHub 控制台开通对应模型或检查余额。`;
-  return `${service}失败（${status}）。`;
+export function upstreamError(provider: string, service: string, status: number): ProviderError {
+  const retryable = status === 408 || status === 429 || status >= 500;
+  const message = retryable ? `${service}暂时没有响应，请稍后重试。` : `${service}暂时不可用，请稍后再来。`;
+  return new ProviderError(provider, status, message, retryable);
 }
 
-export async function tokenHubChat(system: string, user: string, maxTokens = 1600): Promise<string> {
+export function providerSignal(cancel?: AbortSignal, timeoutMs = config.generationTimeoutMs): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return cancel ? AbortSignal.any([cancel, timeout]) : timeout;
+}
+
+export function connectionError(provider: string, service: string, error: unknown): ProviderError {
+  if (error instanceof ProviderError) return error;
+  const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+  return new ProviderError(provider, timedOut ? 504 : 502, timedOut ? `${service}响应超时。` : `无法连接${service}。`, true);
+}
+
+export async function tokenHubChat(system: string, user: string, maxTokens = 1600, cancel?: AbortSignal): Promise<string> {
   assertProviderConfiguration();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), config.generationTimeoutMs);
+  // Keep the conversation responsive even when the music service needs several minutes.
+  const signal = providerSignal(cancel, Math.min(config.generationTimeoutMs, 60000));
   try {
     const response = await fetch(`${config.tokenHubBaseUrl}/chat/completions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${config.tokenHubApiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: config.textModel, messages: [{ role: "system", content: system }, { role: "user", content: user }], temperature: 0.4, max_tokens: maxTokens, stream: false }),
-      signal: controller.signal,
+      signal,
     });
-    const payload = await response.json().catch(() => null) as { choices?: Array<{ message?: { content?: unknown } }>; error?: { message?: unknown }; base_resp?: { status_msg?: unknown }; message?: unknown } | null;
-    if (!response.ok) throw new ProviderError("tokenhub", response.status, tokenHubFailureMessage(payload, "文本服务", response.status));
+    if (!response.ok) throw upstreamError("tokenhub", "文字服务", response.status);
+    const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
     const content = safeText(payload?.choices?.[0]?.message?.content);
-    if (!content) throw new ProviderError("tokenhub", 502, "TokenHub 没有返回文本内容。");
+    if (!content) throw new ProviderError("tokenhub", 502, "暂时无法整理这段文字。", true);
     return content;
   } catch (error) {
-    if (error instanceof ProviderError) throw error;
-    if (error instanceof DOMException && error.name === "AbortError") throw new ProviderError("tokenhub", 504, "文本服务响应超时。");
-    throw new ProviderError("tokenhub", 502, "无法连接文本服务。");
-  } finally {
-    clearTimeout(timeout);
+    throw connectionError("tokenhub", "文字服务", error);
   }
 }

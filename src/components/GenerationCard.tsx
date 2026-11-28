@@ -8,7 +8,7 @@ import { formatDate, mediaUrl } from "@/lib/client";
 import { AudioPlayer } from "./AudioPlayer";
 import { AppIcon } from "./AppIcon";
 
-export function GenerationCard({ job, onSave, onBack, saving }: { job: GenerationJob; onSave: () => void; onBack: () => void; saving: boolean }) {
+export function GenerationCard({ job, onSave, onBack, saving, error }: { job: GenerationJob; onSave: () => void; onBack: () => void; saving: boolean; error: string }) {
   const [leaving, setLeaving] = useState(false);
   const cover = mediaUrl(job.coverAssetId);
   const audio = mediaUrl(job.audioAssetId);
@@ -38,6 +38,7 @@ export function GenerationCard({ job, onSave, onBack, saving }: { job: Generatio
     <div className="generation-cover">{cover ? <Image src={cover} alt="音乐日记封面" fill sizes="(max-width: 700px) 100vw, 600px" unoptimized /> : <div className="cover-placeholder"><AppIcon name="disc" /></div>}</div>
     <div className="generation-content">
       <div className="generation-card-meta"><span className="eyebrow">{formatDate(job.createdAt)}</span><button className="button button-primary" onClick={onSave} disabled={saving || leaving}>{saving ? "正在保存…" : "保存到日记本"}</button></div>
+      {error && <p className="notice" role="alert">{error}</p>}
       <h2>{job.title}</h2>
       <p className="card-summary">{job.summary}</p>
       {audio && <AudioPlayer src={audio} />}

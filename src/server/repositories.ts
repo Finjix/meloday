@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getDb } from "./db";
 import { expiresAtIso } from "./config";
 import { HttpError } from "./errors";
-import { DEFAULT_AGENT_STATE, type AgentState, type ChatMessage, type DiaryDraft, type DiaryEntry, type DiaryRevision, type DiaryRegeneration, type GenerationJob, type GenerationStage, type GenerationStatus, type MusicDirection, type SessionStatus, type User, type CommunityItem, type SharedDiaryEntry, type DiaryCheckinStatus } from "@/lib/types";
+import { DEFAULT_AGENT_STATE, MAX_DIARY_BODY_LENGTH, type AgentState, type ChatMessage, type DiaryDraft, type DiaryEntry, type DiaryRevision, type DiaryRegeneration, type GenerationJob, type GenerationStage, type GenerationStatus, type MusicDirection, type SessionStatus, type User, type CommunityItem, type SharedDiaryEntry, type DiaryCheckinStatus } from "@/lib/types";
 
 type UserRow = {
   id: string;
@@ -35,6 +35,8 @@ type GenerationRow = {
   user_id: string;
   parent_generation_id: string | null;
   status: GenerationStatus;
+  cancelled_at: string | null;
+  stage_attempts: number;
   stage: GenerationStage;
   feedback: string | null;
   title: string;
@@ -71,11 +73,16 @@ function getCheckinDate(value = new Date()): string {
 }
 
 
+function publicDisplayName(username: string, displayName?: string): string {
+  const name = displayName?.trim();
+  return name && name.toLowerCase() !== username.toLowerCase() ? name : "Meloday 听友";
+}
+
 export function mapUser(row: UserRow): User {
   return {
     id: row.id,
     username: row.username,
-    displayName: row.display_name,
+    displayName: publicDisplayName(row.username, row.display_name),
     agentName: row.agent_name,
     avatarAssetId: row.avatar_asset_id,
     diaryLimit: row.diary_limit,
@@ -93,18 +100,21 @@ export function getUserByUsername(username: string): (User & { passwordHash: str
   return row ? { ...mapUser(row), passwordHash: row.password_hash } : null;
 }
 
-export function createUser(input: { username: string; displayName: string; passwordHash: string }): User {
+export function createUser(input: { username: string; displayName?: string; passwordHash: string }): User {
   const id = randomUUID();
   const createdAt = new Date().toISOString();
   getDb().prepare(
     "INSERT INTO users (id, username, display_name, agent_name, diary_limit, created_at, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).run(id, input.username, input.displayName, input.username, 30, createdAt, input.passwordHash);
+  ).run(id, input.username, publicDisplayName(input.username, input.displayName), input.username, 30, createdAt, input.passwordHash);
   return getUserById(id)!;
 }
 
 export function updateUserProfile(userId: string, input: { displayName?: string; agentName?: string; avatarAssetId?: string | null }): User {
   const current = getUserById(userId);
   if (!current) throw new Error("User not found");
+  if (input.displayName && input.displayName.trim().toLowerCase() === current.username.toLowerCase()) {
+    throw new HttpError(400, "INVALID_DISPLAY_NAME", "请使用与登录用户名不同的公开昵称。");
+  }
   const next = {
     displayName: input.displayName ?? current.displayName,
     agentName: input.agentName ?? current.agentName,
@@ -198,7 +208,8 @@ export function getActiveSession(id: string, userId: string): ReturnType<typeof 
 }
 
 export function getLatestActiveSession(userId: string): ReturnType<typeof mapSession> | null {
-  const row = getDb().prepare("SELECT * FROM active_sessions WHERE user_id = ? AND status IN ('active', 'generating') ORDER BY last_activity_at DESC LIMIT 1").get(userId) as ActiveSessionRow | undefined;
+  markExpiredSessions();
+  const row = getDb().prepare("SELECT * FROM active_sessions WHERE user_id = ? AND status IN ('active', 'generating') ORDER BY last_activity_at DESC, rowid DESC LIMIT 1").get(userId) as ActiveSessionRow | undefined;
   return row ? mapSession(row) : null;
 }
 
@@ -213,6 +224,11 @@ export function setSessionPhoto(id: string, userId: string, assetId: string | nu
   return getDb().prepare("UPDATE active_sessions SET photo_asset_id = ?, last_activity_at = ? WHERE id = ? AND user_id = ? AND status = 'active'").run(assetId, new Date().toISOString(), id, userId).changes > 0;
 }
 
+// The timestamp also identifies the version approved for editing, sharing, or regeneration.
+function nextDiaryUpdate(previous: string): string {
+  return new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
+}
+
 export function setDiaryPhoto(id: string, userId: string, assetId: string | null): DiaryEntry {
   const db = getDb();
   db.transaction(() => {
@@ -221,7 +237,7 @@ export function setDiaryPhoto(id: string, userId: string, assetId: string | null
     if (entry.photoAssetId === assetId) return;
     snapshotDiaryRevision(entry, "edit");
     db.prepare("UPDATE diary_entries SET photo_asset_id = ?, updated_at = ? WHERE id = ? AND user_id = ?")
-      .run(assetId, new Date().toISOString(), id, userId);
+      .run(assetId, nextDiaryUpdate(entry.updatedAt), id, userId);
   })();
   return getDiaryEntry(id, userId)!;
 }
@@ -232,13 +248,8 @@ export function addSessionMessage(sessionId: string, role: "user" | "agent", con
   return message;
 }
 
-export function deleteSessionMessage(id: string): void {
-  getDb().prepare("DELETE FROM session_messages WHERE id = ?").run(id);
-}
-
 export function getSessionMessages(sessionId: string): ChatMessage[] {
-  const rows = getDb().prepare("SELECT id, role, content, created_at FROM session_messages WHERE session_id = ? ORDER BY created_at, rowid").all(sessionId) as Array<{ id: string; role: "user" | "agent"; content: string; created_at: string }>;
-  return rows.map((row) => ({ id: row.id, role: row.role, content: row.content, createdAt: row.created_at }));
+  return getDb().prepare("SELECT id, role, content, created_at AS createdAt, client_id AS clientMessageId FROM session_messages WHERE session_id = ? ORDER BY created_at, rowid").all(sessionId) as ChatMessage[];
 }
 
 export function deleteActiveSession(id: string): void {
@@ -246,7 +257,8 @@ export function deleteActiveSession(id: string): void {
 }
 
 export function claimActiveSessionForGeneration(id: string, userId: string): boolean {
-  return getDb().prepare("UPDATE active_sessions SET status = 'generating', last_activity_at = ?, expires_at = ? WHERE id = ? AND user_id = ? AND status = 'active'").run(new Date().toISOString(), expiresAtIso(), id, userId).changes === 1;
+  const now = new Date().toISOString();
+  return getDb().prepare("UPDATE active_sessions SET status = 'generating', last_activity_at = ?, expires_at = ? WHERE id = ? AND user_id = ? AND status = 'active' AND expires_at > ?").run(now, expiresAtIso(), id, userId, now).changes === 1;
 }
 
 export function setActiveSessionStatus(id: string, status: SessionStatus): void {
@@ -254,7 +266,12 @@ export function setActiveSessionStatus(id: string, status: SessionStatus): void 
 }
 
 export function markExpiredSessions(): number {
-  return getDb().prepare("UPDATE active_sessions SET status = 'expired' WHERE expires_at <= ? AND status IN ('active', 'generating')").run(new Date().toISOString()).changes;
+  return getDb().prepare(`
+    UPDATE active_sessions SET status = 'expired' WHERE expires_at <= ? AND
+    (status = 'active' OR (status = 'generating' AND NOT EXISTS (
+      SELECT 1 FROM generation_jobs g WHERE g.session_id = active_sessions.id AND g.status IN ('queued', 'running')
+    )))
+  `).run(new Date().toISOString()).changes;
 }
 
 export function deleteOldTransientSessions(): number {
@@ -285,7 +302,7 @@ export function mapGeneration(row: GenerationRow): GenerationJob {
     id: row.id,
     sessionId: row.session_id,
     parentGenerationId: row.parent_generation_id,
-    status: row.status,
+    status: row.cancelled_at ? "cancelled" : row.status,
     stage: row.stage,
     feedback: row.feedback,
     title: row.title,
@@ -310,12 +327,23 @@ export function getGenerationRow(id: string): GenerationRow | null {
 }
 
 export function getLatestGenerationForSession(sessionId: string, userId: string): GenerationJob | null {
-  const row = getDb().prepare("SELECT * FROM generation_jobs WHERE session_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 1").get(sessionId, userId) as GenerationRow | undefined;
+  const row = getDb().prepare("SELECT * FROM generation_jobs WHERE session_id = ? AND user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(sessionId, userId) as GenerationRow | undefined;
   return row ? mapGeneration(row) : null;
 }
 
-export function setGenerationRunning(id: string): void {
-  getDb().prepare("UPDATE generation_jobs SET status = 'running', updated_at = ? WHERE id = ? AND status = 'queued'").run(new Date().toISOString(), id);
+export function listUnfinishedGenerations(userId: string): GenerationJob[] {
+  markExpiredSessions();
+  const rows = getDb().prepare(`
+    SELECT g.* FROM active_sessions s JOIN generation_jobs g ON g.rowid = (
+      SELECT rowid FROM generation_jobs WHERE session_id = s.id AND user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1
+    )
+    WHERE s.user_id = ? AND s.status IN ('active', 'generating') ORDER BY g.created_at DESC, g.rowid DESC
+  `).all(userId, userId) as GenerationRow[];
+  return rows.map(mapGeneration);
+}
+
+export function setGenerationRunning(id: string): boolean {
+  return getDb().prepare("UPDATE generation_jobs SET status = 'running', stage_attempts = stage_attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued'").run(new Date().toISOString(), id).changes === 1;
 }
 
 export function updateGenerationStage(id: string, stage: GenerationStage): void {
@@ -336,18 +364,7 @@ export function completeGeneration(id: string): void {
 }
 
 export function failGeneration(id: string, message: string): void {
-  getDb().prepare("UPDATE generation_jobs SET status = 'failed', audio_asset_id = NULL, cover_asset_id = NULL, error_message = ?, updated_at = ? WHERE id = ?").run(message.slice(0, 500), new Date().toISOString(), id);
-}
-
-export function markRunningJobsFailed(): number {
-  const db = getDb();
-  const now = new Date().toISOString();
-  const markFailed = db.transaction(() => {
-    const changes = db.prepare("UPDATE generation_jobs SET status = 'failed', audio_asset_id = NULL, cover_asset_id = NULL, error_message = '服务重启后任务已结束，请重新生成。', updated_at = ? WHERE status IN ('queued', 'running')").run(now).changes;
-    db.prepare("UPDATE active_sessions SET status = 'active', last_activity_at = ?, expires_at = ? WHERE status = 'generating'").run(now, expiresAtIso());
-    return changes;
-  });
-  return markFailed();
+  getDb().prepare("UPDATE generation_jobs SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ? AND status = 'running'").run(message.slice(0, 500), new Date().toISOString(), id);
 }
 
 export function createMediaAsset(input: { ownerUserId: string; kind: "audio" | "cover" | "avatar"; storagePath: string; mimeType: string; byteSize: number }): string {
@@ -451,7 +468,7 @@ export function saveDiaryEntry(input: { userId: string; generationId: string; ti
     if (!generation) throw new Error("Generation job not found");
     const capacity = db.prepare("SELECT diary_limit FROM users WHERE id = ?").get(input.userId) as { diary_limit: number } | undefined;
     const used = db.prepare("SELECT COUNT(*) AS count FROM diary_entries WHERE user_id = ?").get(input.userId) as { count: number };
-    if (!capacity || Number(used.count) >= capacity.diary_limit) throw new HttpError(409, "CAPACITY_REACHED", `日记容量已用满（${capacity?.diary_limit ?? 30} 篇）。请在“我的”页面购买扩容。`);
+    if (!capacity || Number(used.count) >= capacity.diary_limit) throw new HttpError(409, "CAPACITY_REACHED", `日记容量已用满（${capacity?.diary_limit ?? 30} 篇）。请先整理日记本，腾出空间后再保存。`);
     entryId = randomUUID();
     const sessionPhoto = db.prepare("SELECT photo_asset_id FROM active_sessions WHERE id = ? AND user_id = ?").get(generation.session_id, input.userId) as { photo_asset_id: string | null };
     db.prepare("INSERT INTO diary_entries (id, user_id, generation_id, title, summary, body, music_direction_json, audio_asset_id, cover_asset_id, photo_asset_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(entryId, input.userId, input.generationId, input.title, input.summary, input.body, JSON.stringify(input.musicDirection), input.audioAssetId, input.coverAssetId, sessionPhoto.photo_asset_id, now, now);
@@ -480,11 +497,21 @@ export function deleteDiaryEntry(id: string, userId: string): { audioAssetId: st
   return { audioAssetId: entry.audioAssetId, coverAssetId: entry.coverAssetId };
 }
 
-export function publishDiaryEntry(id: string, userId: string): DiaryEntry | null {
-  const entry = getDiaryEntry(id, userId);
-  if (!entry) return null;
-  getDb().prepare("INSERT INTO community_posts (entry_id, user_id, published_at) VALUES (?, ?, ?) ON CONFLICT(entry_id) DO UPDATE SET published_at = excluded.published_at").run(id, userId, new Date().toISOString());
-  return getDiaryEntry(id, userId);
+export function publishDiaryEntry(id: string, userId: string, preview?: { updatedAt: string; displayName: string; avatarAssetId: string | null }): DiaryEntry | null {
+  const db = getDb();
+  return db.transaction(() => {
+    const entry = getDiaryEntry(id, userId);
+    if (!entry) return null;
+    if (preview) {
+      const author = getUserById(userId);
+      if (entry.updatedAt !== preview.updatedAt || author?.displayName !== preview.displayName || author.avatarAssetId !== preview.avatarAssetId) {
+        throw new HttpError(409, "SHARE_PREVIEW_CHANGED", "日记或公开资料已更新，请重新打开分享预览。");
+      }
+    }
+    db.prepare("INSERT INTO community_posts (entry_id, user_id, published_at) VALUES (?, ?, ?) ON CONFLICT(entry_id) DO NOTHING")
+      .run(id, userId, new Date().toISOString());
+    return getDiaryEntry(id, userId);
+  })();
 }
 
 export function unpublishDiaryEntry(id: string, userId: string): DiaryEntry | null {
@@ -494,25 +521,30 @@ export function unpublishDiaryEntry(id: string, userId: string): DiaryEntry | nu
   return getDiaryEntry(id, userId);
 }
 
+const communitySelect = `
+  SELECT d.id, d.title, d.summary, d.audio_asset_id AS audioAssetId, d.cover_asset_id AS coverAssetId,
+    u.username, u.display_name AS displayName, u.avatar_asset_id AS authorAvatarAssetId, p.published_at AS publishedAt
+  FROM community_posts p JOIN diary_entries d ON d.id = p.entry_id JOIN users u ON u.id = p.user_id
+`;
+
+type CommunityRow = Omit<SharedDiaryEntry, "authorName"> & { username: string; displayName: string };
+
+function sharedEntry({ username, displayName, ...entry }: CommunityRow): SharedDiaryEntry {
+  return { ...entry, authorName: publicDisplayName(username, displayName) };
+}
+
 export function listCommunityItems(limit = 30, offset = 0): CommunityItem[] {
-  const rows = getDb().prepare(`
-    SELECT d.id AS entry_id, d.title, d.summary, d.audio_asset_id, d.cover_asset_id,
-      u.display_name AS author_name, u.avatar_asset_id AS author_avatar_asset_id, p.published_at
-    FROM community_posts p JOIN diary_entries d ON d.id = p.entry_id JOIN users u ON u.id = p.user_id
-    ORDER BY p.published_at DESC LIMIT ? OFFSET ?
-  `).all(Math.min(limit, 50), Math.max(offset, 0)) as Array<{ entry_id: string; title: string; summary: string; audio_asset_id: string | null; cover_asset_id: string | null; author_name: string; author_avatar_asset_id: string | null; published_at: string }>;
-  return rows.map((row) => ({ entryId: row.entry_id, title: row.title, summary: row.summary, audioAssetId: row.audio_asset_id, coverAssetId: row.cover_asset_id, authorName: row.author_name, authorAvatarAssetId: row.author_avatar_asset_id, publishedAt: row.published_at }));
+  const rows = getDb().prepare(`${communitySelect} ORDER BY p.published_at DESC, d.id LIMIT ? OFFSET ?`)
+    .all(Math.min(limit, 50), Math.max(offset, 0)) as CommunityRow[];
+  return rows.map((row) => {
+    const { id, ...item } = sharedEntry(row);
+    return { entryId: id, ...item };
+  });
 }
 
 export function getSharedDiaryEntry(id: string): SharedDiaryEntry | null {
-  const row = getDb().prepare(`
-    SELECT d.id AS entry_id, d.title, d.summary, d.body, d.audio_asset_id, d.cover_asset_id, d.created_at,
-      u.display_name AS author_name, u.avatar_asset_id AS author_avatar_asset_id, p.published_at
-    FROM community_posts p JOIN diary_entries d ON d.id = p.entry_id JOIN users u ON u.id = p.user_id
-    WHERE d.id = ?
-  `).get(id) as { entry_id: string; title: string; summary: string; body: string; audio_asset_id: string | null; cover_asset_id: string | null; created_at: string; author_name: string; author_avatar_asset_id: string | null; published_at: string } | undefined;
-  if (!row) return null;
-  return { id: row.entry_id, title: row.title, summary: row.summary, body: row.body, audioAssetId: row.audio_asset_id, coverAssetId: row.cover_asset_id, createdAt: row.created_at, authorName: row.author_name, authorAvatarAssetId: row.author_avatar_asset_id, publishedAt: row.published_at };
+  const row = getDb().prepare(`${communitySelect} WHERE d.id = ?`).get(id) as CommunityRow | undefined;
+  return row ? sharedEntry(row) : null;
 }
 
 export function deleteOrphanedMedia(minAgeMs = 5 * 60 * 1000): Array<{ id: string; storagePath: string }> {
@@ -560,15 +592,21 @@ export function getDiaryRevisions(entryId: string, userId: string): DiaryRevisio
     reason: row.reason, createdAt: row.created_at }));
 }
 
-export function editDiaryEntry(id: string, userId: string, input: { title: string; summary: string; body: string }): DiaryEntry {
+export function editDiaryEntry(id: string, userId: string, input: { title: string; summary: string; body: string }, expectedUpdatedAt?: string): DiaryEntry {
   const db = getDb();
   db.transaction(() => {
     const entry = getDiaryEntry(id, userId);
     if (!entry) throw new HttpError(404, "DIARY_NOT_FOUND", "找不到这一页。");
     if (entry.title === input.title && entry.summary === input.summary && entry.body === input.body) return;
+    if (expectedUpdatedAt !== undefined && entry.updatedAt !== expectedUpdatedAt) {
+      throw new HttpError(409, "DIARY_CHANGED", "这篇日记已有新版本，请对照最新文字后再保存。");
+    }
+    if (input.body.length > Math.max(MAX_DIARY_BODY_LENGTH, entry.body.length)) {
+      throw new HttpError(400, "INVALID_DIARY", "正文过长，请缩短后再保存。");
+    }
     snapshotDiaryRevision(entry, "edit");
     db.prepare("UPDATE diary_entries SET title = ?, summary = ?, body = ?, updated_at = ? WHERE id = ? AND user_id = ?")
-      .run(input.title, input.summary, input.body, new Date().toISOString(), id, userId);
+      .run(input.title, input.summary, input.body, nextDiaryUpdate(entry.updatedAt), id, userId);
   })();
   return getDiaryEntry(id, userId)!;
 }
@@ -587,7 +625,7 @@ export function restoreDiaryRevision(id: string, userId: string, revisionId: str
     db.prepare(`UPDATE diary_entries SET title = ?, summary = ?, body = ?, music_direction_json = ?,
       audio_asset_id = ?, cover_asset_id = ?, photo_asset_id = ?, updated_at = ? WHERE id = ? AND user_id = ?`)
       .run(revision.title, revision.summary, revision.body, revision.music_direction_json, revision.audio_asset_id,
-        revision.cover_asset_id, revision.photo_asset_id, new Date().toISOString(), id, userId);
+        revision.cover_asset_id, revision.photo_asset_id, nextDiaryUpdate(entry.updatedAt), id, userId);
   })();
   return getDiaryEntry(id, userId)!;
 }
@@ -601,7 +639,7 @@ export function replaceDiaryAsset(id: string, userId: string, kind: "music" | "c
     snapshotDiaryRevision(entry, kind);
     const column = kind === "music" ? "audio_asset_id" : "cover_asset_id";
     db.prepare(`UPDATE diary_entries SET ${column} = ?, updated_at = ? WHERE id = ? AND user_id = ?`)
-      .run(assetId, new Date().toISOString(), id, userId);
+      .run(assetId, nextDiaryUpdate(entry.updatedAt), id, userId);
   })();
   return getDiaryEntry(id, userId)!;
 }
@@ -613,8 +651,8 @@ export function createDiaryRegeneration(entryId: string, userId: string, kind: "
   if (active) throw new HttpError(409, "REGENERATION_IN_PROGRESS", "这一页还有生成任务正在进行。");
   const id = randomUUID();
   const now = new Date().toISOString();
-  getDb().prepare("INSERT INTO diary_regeneration_jobs (id, entry_id, user_id, kind, status, feedback, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)")
-    .run(id, entryId, userId, kind, feedback, now, now);
+  getDb().prepare("INSERT INTO diary_regeneration_jobs (id, entry_id, user_id, kind, status, feedback, source_updated_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?)")
+    .run(id, entryId, userId, kind, feedback, entry.updatedAt, now, now);
   return getDiaryRegeneration(id, userId)!;
 }
 

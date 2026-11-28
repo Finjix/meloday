@@ -774,3 +774,36 @@ input::placeholder, textarea::placeholder, .composer textarea::placeholder {
     scroll-behavior: auto !important;
   }
 }
+
+.welcome-sample {
+  margin: 22px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.welcome-sample small, .account-hint { color: var(--muted); font-size: 13px; }
+.welcome-sample h2 { margin: 6px 0; font-size: 19px; }
+.welcome-sample p, .recovery-settings p { color: var(--muted); font-size: 14px; line-height: 1.7; }
+.welcome-sample .custom-audio-player { margin: 0; }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.recovery-settings { margin-block: 16px; }
+.recovery-settings summary { cursor: pointer; font-weight: 650; line-height: 44px; }
+.recovery-settings samp { display: block; overflow-wrap: anywhere; font-size: 16px; user-select: all; }
+.creation-privacy { color: var(--muted); font-size: 13px; line-height: 1.7; }
+.creation-privacy summary { cursor: pointer; line-height: 44px; }
+
+@media (max-width: 700px), (pointer: coarse) {
+  .app-shell .button, .auth-card .button, .mine-page .settings-card .upload-link,
+  .diary-calendar-grid button, .diary-calendar-heading button, .diary-track-list button,
+  .diary-clear-filters, .generation-topbar, .generation-card-meta .button,
+  .detail-actions-top .button, .confirm-dialog-actions .button {
+    min-height: 44px;
+  }
+  .topbar-profile, .custom-audio-play, .shared-diary-close, .image-preview-close,
+  .generation-card-close, .detail-actions-top .detail-delete-button, .diary-calendar-heading button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .auth-switch a { display: inline-flex; align-items: center; min-height: 44px; }
+}

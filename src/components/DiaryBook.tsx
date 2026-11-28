@@ -2,14 +2,16 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, formatDate, mediaUrl } from "@/lib/client";
 import type { DiaryEntry } from "@/lib/types";
+import { describeMood } from "@/lib/diary-mood";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DiaryDialog } from "./DiaryDialog";
 import { EmptyState } from "./EmptyState";
 import { AppIcon } from "./AppIcon";
 import { AudioPlayer } from "./AudioPlayer";
+import { GenerationTasks } from "./GenerationTasks";
 
 function localDate(iso: string): string {
   const date = new Date(iso);
@@ -30,6 +32,8 @@ export function DiaryBook() {
   const [style, setStyle] = useState("");
   const [reviewMonth, setReviewMonth] = useState("");
   const [trackIndex, setTrackIndex] = useState(0);
+  const [autoPlayTrackId, setAutoPlayTrackId] = useState<string | null>(null);
+  const entryMoods = useMemo(() => new Map(entries.map((entry) => [entry.id, describeMood(entry.musicDirection.mood)])), [entries]);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressNextOpen = useRef(false);
 
@@ -49,12 +53,6 @@ export function DiaryBook() {
     setEntries((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
     setSelectedEntry((current) => current?.id === updated.id ? updated : current);
   };
-  const togglePublish = async (entry: DiaryEntry) => {
-    setBusyEntryId(entry.id); setError("");
-    try { updateEntry(await apiFetch<DiaryEntry>(`/api/diaries/${entry.id}/${entry.publishedAt ? "unpublish" : "publish"}`, { method: "POST" })); }
-    catch (err) { setError(err instanceof Error ? err.message : "分享状态更新失败。"); }
-    finally { setBusyEntryId(null); }
-  };
   const remove = async () => {
     if (!deleteEntry) return;
     setBusyEntryId(deleteEntry.id); setError("");
@@ -66,22 +64,27 @@ export function DiaryBook() {
   if (loading) return <div className="page-scroll loading-panel"><span className="loading-orbit" />正在翻开日记本…</div>;
 
   const normalizedQuery = query.trim().toLocaleLowerCase();
-  const moods = [...new Set(entries.map((entry) => entry.musicDirection.mood).filter(Boolean))];
+  const moods = [...new Set([...entryMoods.values()].flatMap(({ tags }) => tags))];
   const styles = [...new Set(entries.map((entry) => entry.musicDirection.style).filter(Boolean))];
   const filtered = entries.filter((entry) =>
     (!normalizedQuery || [entry.title, entry.summary, entry.body].some((value) => value.toLocaleLowerCase().includes(normalizedQuery))) &&
     (!date || localDate(entry.createdAt) === date) &&
-    (!mood || entry.musicDirection.mood === mood) &&
+    (!mood || entryMoods.get(entry.id)?.tags.includes(mood)) &&
     (!style || entry.musicDirection.style === style));
   const today = localDate(new Date().toISOString());
   const onThisDay = entries.filter((entry) => localDate(entry.createdAt).slice(5) === today.slice(5) && localDate(entry.createdAt).slice(0, 4) !== today.slice(0, 4));
   const months = [...new Set(entries.map((entry) => localDate(entry.createdAt).slice(0, 7)))];
-  const selectedMonth = reviewMonth || months[0] || today.slice(0, 7);
+  const selectedMonth = months.includes(reviewMonth) ? reviewMonth : months[0] || today.slice(0, 7);
   const monthly = entries.filter((entry) => localDate(entry.createdAt).startsWith(selectedMonth));
   const playlist = monthly.filter((entry) => entry.audioAssetId);
-  const activeTrack = playlist[Math.min(trackIndex, playlist.length - 1)];
-  const dominantMood = [...new Set(monthly.map((entry) => entry.musicDirection.mood))]
-    .sort((a, b) => monthly.filter((entry) => entry.musicDirection.mood === b).length - monthly.filter((entry) => entry.musicDirection.mood === a).length)[0];
+  const activeIndex = Math.min(trackIndex, playlist.length - 1);
+  const activeTrack = playlist[activeIndex];
+  const moodCounts = new Map<string, number>();
+  for (const entry of monthly) {
+    const label = entryMoods.get(entry.id)!.primary;
+    if (label !== "未分类") moodCounts.set(label, (moodCounts.get(label) ?? 0) + 1);
+  }
+  const dominantMood = [...moodCounts].sort((a, b) => b[1] - a[1])[0]?.[0];
   const [calendarYear, calendarMonthNumber] = calendarMonth.split("-").map(Number);
   const firstWeekday = (new Date(calendarYear, calendarMonthNumber - 1, 1).getDay() + 6) % 7;
   const calendarDayCount = new Date(calendarYear, calendarMonthNumber, 0).getDate();
@@ -98,6 +101,7 @@ export function DiaryBook() {
   return <div className="page-scroll diary-book-page">
     <div className="page-intro diary-page-intro"><div><h1>日记本</h1><p>{entries.length ? `已收录 ${entries.length} 篇音乐日记` : "在这里回听过往的日子。"}</p></div><Link href="/" className="button button-primary"><AppIcon name="newDiary" />写日记</Link></div>
     {error && <div className="notice" role="alert">{error}</div>}
+    <GenerationTasks />
     {entries.length === 0 ? <EmptyState icon="diary" title="还没有音乐日记" text="生成并保存第一篇日记，就能在这里回听。" /> : <div className="studio-library">
       {onThisDay.length > 0 && <section className="diary-review-panel"><span className="eyebrow">往年今日</span><h2>这一日，你曾留下</h2><div className="diary-review-links">{onThisDay.map((entry) => <Link href={`/diary/${entry.id}`} key={entry.id}>{entry.title}<span>{localDate(entry.createdAt).slice(0, 4)}</span></Link>)}</div></section>}
       <section className="diary-filter-panel" aria-label="查找日记">
@@ -109,8 +113,8 @@ export function DiaryBook() {
         </div>
         <div className="diary-filter-grid">
           <label>选择日期<input type="date" value={date} onChange={(event) => { setDate(event.target.value); if (event.target.value) setCalendarMonth(event.target.value.slice(0, 7)); }} /></label>
-          <label>心情<select value={mood} onChange={(event) => setMood(event.target.value)}><option value="">全部心情</option>{moods.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-          <label>曲风<select value={style} onChange={(event) => setStyle(event.target.value)}><option value="">全部曲风</option>{styles.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+          <label>心情<select aria-label="心情" value={mood} onChange={(event) => setMood(event.target.value)}><option value="">全部心情</option>{moods.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+          <label>曲风<select aria-label="曲风" value={style} onChange={(event) => setStyle(event.target.value)}><option value="">全部曲风</option>{styles.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
         </div>
         {(query || date || mood || style) && <button className="diary-clear-filters" type="button" onClick={() => { setQuery(""); setDate(""); setMood(""); setStyle(""); }}>清除筛选</button>}
       </section>
@@ -127,12 +131,25 @@ export function DiaryBook() {
         </article>;
       })}</div>}
       <section className="diary-review-panel" aria-label="月度回顾与歌单">
-        <div className="diary-section-heading"><div><span className="eyebrow">回听日子</span><h2>月度回顾</h2></div><label className="diary-month-select">月份<select value={selectedMonth} onChange={(event) => { setReviewMonth(event.target.value); setTrackIndex(0); }}>{months.map((month) => <option value={month} key={month}>{month}</option>)}</select></label></div>
+        <div className="diary-section-heading"><div><span className="eyebrow">回听日子</span><h2>月度回顾</h2></div><label className="diary-month-select">月份<select aria-label="月份" value={selectedMonth} onChange={(event) => { setReviewMonth(event.target.value); setTrackIndex(0); setAutoPlayTrackId(null); }}>{months.map((month) => <option value={month} key={month}>{month}</option>)}</select></label></div>
         <p>{selectedMonth.replace("-", " 年 ")} 月，你留下了 {monthly.length} 篇音乐日记{dominantMood ? `，最常出现的心情是「${dominantMood}」` : ""}。</p>
-        {activeTrack && <div className="diary-playlist"><div className="diary-section-heading"><h3>本月歌单 · {playlist.length} 首</h3></div><p><Link href={`/diary/${activeTrack.id}`}>{activeTrack.title}</Link></p><AudioPlayer key={activeTrack.id} src={mediaUrl(activeTrack.audioAssetId)!} onEnded={() => setTrackIndex((current) => (current + 1) % playlist.length)} /><div className="diary-track-list">{playlist.map((entry, index) => <button key={entry.id} type="button" aria-current={activeTrack.id === entry.id ? "true" : undefined} onClick={() => setTrackIndex(index)}><AppIcon name={activeTrack.id === entry.id ? "selected" : "music"} />{entry.title}</button>)}</div></div>}
+        {activeTrack && <div className="diary-playlist">
+          <div className="diary-section-heading"><h3>本月歌单 · {playlist.length} 首</h3></div>
+          <AudioPlayer key={activeTrack.id} src={mediaUrl(activeTrack.audioAssetId)!}
+            trackLabel={<Link href={`/diary/${activeTrack.id}`}>{activeTrack.title}</Link>}
+            autoPlay={autoPlayTrackId === activeTrack.id}
+            onEnded={() => {
+              const next = playlist[activeIndex + 1];
+              setAutoPlayTrackId(next?.id ?? null);
+              if (next) setTrackIndex(activeIndex + 1);
+            }} />
+          <div className="diary-track-list">{playlist.map((entry, index) => <button key={entry.id} type="button" aria-current={activeTrack.id === entry.id ? "true" : undefined}
+            onClick={() => { setTrackIndex(index); setAutoPlayTrackId(null); }}>
+            <AppIcon name={activeTrack.id === entry.id ? "selected" : "music"} />{entry.title}</button>)}</div>
+        </div>}
       </section>
     </div>}
-    {selectedEntry && <DiaryDialog entry={selectedEntry} onClose={() => setSelectedEntry(null)} onTogglePublish={() => void togglePublish(selectedEntry)} busy={busyEntryId === selectedEntry.id} />}
+    {selectedEntry && <DiaryDialog entry={selectedEntry} onClose={() => setSelectedEntry(null)} onUpdate={updateEntry} />}
     <ConfirmDialog open={Boolean(deleteEntry)} title="确定删除这一页吗？" description="" confirmLabel="删除这一页" busy={busyEntryId === deleteEntry?.id} onCancel={() => setDeleteEntry(null)} onConfirm={() => void remove()} />
   </div>;
 }

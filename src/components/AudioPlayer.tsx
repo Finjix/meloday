@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { AppIcon } from "./AppIcon";
 
 function formatTime(value: number): string {
@@ -9,11 +9,17 @@ function formatTime(value: number): string {
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
-export function AudioPlayer({ src, onEnded }: { src: string; onEnded?: () => void }) {
+export function AudioPlayer({ src, trackLabel, autoPlay = false, onEnded }: {
+  src: string;
+  trackLabel?: ReactNode;
+  autoPlay?: boolean;
+  onEnded?: () => void;
+}) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -22,18 +28,19 @@ export function AudioPlayer({ src, onEnded }: { src: string; onEnded?: () => voi
     setPlaying(false);
     setCurrentTime(0);
     setDuration(0);
+    setError("");
 
     const syncProgress = () => {
       setCurrentTime(audio.currentTime);
       setDuration(Number.isFinite(audio.duration) ? audio.duration : 0);
     };
-    const markPlaying = () => setPlaying(true);
+    const markPlaying = () => { setPlaying(true); setError(""); };
     const markPaused = () => setPlaying(false);
     const resetAfterEnded = () => { setPlaying(false); setCurrentTime(0); };
     audio.addEventListener("loadedmetadata", syncProgress);
     audio.addEventListener("durationchange", syncProgress);
     audio.addEventListener("timeupdate", syncProgress);
-    audio.addEventListener("play", markPlaying);
+    audio.addEventListener("playing", markPlaying);
     audio.addEventListener("pause", markPaused);
     audio.addEventListener("ended", resetAfterEnded);
     return () => {
@@ -41,18 +48,25 @@ export function AudioPlayer({ src, onEnded }: { src: string; onEnded?: () => voi
       audio.removeEventListener("loadedmetadata", syncProgress);
       audio.removeEventListener("durationchange", syncProgress);
       audio.removeEventListener("timeupdate", syncProgress);
-      audio.removeEventListener("play", markPlaying);
+      audio.removeEventListener("playing", markPlaying);
       audio.removeEventListener("pause", markPaused);
       audio.removeEventListener("ended", resetAfterEnded);
     };
   }, [src]);
+
+  useEffect(() => {
+    if (autoPlay) void audioRef.current?.play().catch(() => undefined);
+  }, [autoPlay, src]);
 
   const togglePlay = async () => {
     const audio = audioRef.current;
     if (!audio) return;
     if (audio.paused) {
       audio.volume = 1;
-      try { await audio.play(); } catch { setPlaying(false); }
+      if (audio.error) audio.load();
+      setError("");
+      try { await audio.play(); }
+      catch { setPlaying(false); setError("这段音乐暂时无法播放，请重试。"); }
     } else {
       audio.pause();
     }
@@ -105,8 +119,11 @@ export function AudioPlayer({ src, onEnded }: { src: string; onEnded?: () => voi
 
   const progressPercent = duration ? Math.min(100, Math.max(0, currentTime / duration * 100)) : 0;
 
-  return <div className="custom-audio-player" data-playing={playing}>
-    <audio ref={audioRef} className="custom-audio-source" preload="metadata" src={src} onEnded={onEnded} />
+  return <>
+    {trackLabel && <p aria-live="polite">{playing ? "正在播放" : "当前曲目"} · {trackLabel}</p>}
+    <div className="custom-audio-player" data-playing={playing}>
+    <audio ref={audioRef} className="custom-audio-source" preload="metadata" src={src} onEnded={onEnded}
+      onError={() => { setPlaying(false); setError("这段音乐暂时无法播放，请重试。"); }} />
     <button type="button" className="custom-audio-play" onClick={() => void togglePlay()} aria-label={playing ? "暂停播放" : "开始播放"}>
       <span className="playback-icon" key={playing ? "pause" : "play"}><AppIcon name={playing ? "pause" : "play"} /></span>
     </button>
@@ -115,5 +132,7 @@ export function AudioPlayer({ src, onEnded }: { src: string; onEnded?: () => voi
       <div className="custom-audio-track" aria-hidden="true"><span style={{ width: `${progressPercent}%` }} /></div>
       <span className="custom-audio-progress-thumb" style={{ left: `${progressPercent}%` }} aria-hidden="true" />
     </div>
-  </div>;
+    </div>
+    {error && <p role="alert">{error}</p>}
+  </>;
 }

@@ -1,0 +1,25 @@
+.generation-tasks { margin-block: 0 18px; }
+.generation-tasks ul { margin: 0; padding: 0; list-style: none; }
+.generation-tasks li, .creation-progress, .draft-photo-preview {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.generation-tasks li { padding-block: 8px; }
+.generation-tasks li + li { border-top: 1px solid var(--line); }
+.generation-task-copy { display: grid; gap: 3px; min-width: 0; }
+.generation-task-copy strong { overflow-wrap: anywhere; }
+.generation-task-copy small, .creation-progress p, .draft-photo-preview figcaption { color: var(--muted); font-size: 13px; }
+.generation-task-actions { display: flex; align-items: center; gap: 6px; }
+.creation-progress { padding: 9px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); }
+.creation-progress p, .draft-photo-preview { margin: 0; }
+.creation-progress strong { font-size: 14px; }
+.draft-photo-preview { justify-content: flex-start; margin-block: 10px; }
+.draft-photo-preview img { width: 76px; height: 60px; border-radius: 7px; object-fit: cover; }
+.draft-photo-preview figcaption { max-width: 100%; overflow-wrap: anywhere; }
+.creation-progress .button, .draft-photo-preview .button, .generation-task-actions .button, .quick-entry-panel .quick-entry-tools .button, .quick-entry-panel .quick-entry-choices .button {
+  min-height: 44px; padding-inline: 12px;
+}
+.composer-generation { align-self: flex-end; }
+.home-writing .paper-photo button { width: 44px; height: 44px; }
+.agent-reply-error button { min-height: 44px; }
+.home-writing .creation-progress, .home-writing .generation-failed { flex: none; }
+.home-session-footer .home-notice { position: static; transform: none; width: auto; }

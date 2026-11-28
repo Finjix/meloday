@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { apiFetch } from "@/lib/client";
-import { useAuth } from "./AuthContext";
-import { resetHomeCache } from "./HomeApp";
+import { useAuth, type SignedInSession } from "./AuthContext";
+import { clearLegacyHomeCache } from "@/lib/home-drafts";
+import { safeReturnPath } from "@/lib/return-path";
 import { AppIcon, BrandMark } from "./AppIcon";
+import { CreationPrivacy } from "./CreationPrivacy";
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   return <Suspense fallback={<main className="auth-page"><div className="loading-panel">正在准备 Meloday…</div></main>}><AuthFormContent mode={mode} /></Suspense>;
@@ -14,7 +16,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 
 function AuthFormContent({ mode }: { mode: "login" | "register" }) {
   const router = useRouter();
-  const { refresh } = useAuth();
+  const { acceptSession } = useAuth();
+  const next = safeReturnPath(useSearchParams().get("next"));
+  const nextQuery = next === "/" ? "" : `?next=${encodeURIComponent(next)}`;
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -30,10 +34,10 @@ function AuthFormContent({ mode }: { mode: "login" | "register" }) {
     }
     setBusy(true);
     try {
-      await apiFetch(`/api/auth/${mode}`, { method: "POST", body: JSON.stringify({ username, password, ...(isRegister ? { confirmPassword } : {}) }) });
-      await refresh();
-      resetHomeCache();
-      router.replace("/");
+      const session = await apiFetch<SignedInSession>(`/api/auth/${mode}`, { method: "POST", body: JSON.stringify({ username, password, ...(isRegister ? { confirmPassword } : {}) }) });
+      clearLegacyHomeCache();
+      acceptSession(session);
+      router.replace(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "暂时无法完成操作。");
     } finally { setBusy(false); }
@@ -69,7 +73,10 @@ function AuthFormContent({ mode }: { mode: "login" | "register" }) {
             <AppIcon name="arrowRight" />
           </button>
         </form>
-        <p className="auth-switch">{isRegister ? "已经有账号了？" : "还没有账号？"}<Link href={isRegister ? "/login" : "/register"}>{isRegister ? "直接登录" : "创建一个"}</Link></p>
+        <p className="auth-switch">{isRegister ? "已经有账号了？" : "还没有账号？"}<Link href={`${isRegister ? "/login" : "/register"}${nextQuery}`}>{isRegister ? "直接登录" : "创建一个"}</Link></p>
+        {isRegister ? <p className="account-hint">注册后可在「我的」领取一次性恢复码，用于找回密码。</p> :
+          <p className="auth-switch"><Link href={`/recover${nextQuery}`}>忘记密码？</Link></p>}
+        {isRegister && <CreationPrivacy />}
       </section>
     </main>
   );

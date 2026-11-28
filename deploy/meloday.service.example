@@ -7,6 +7,7 @@ Type=simple
 User=meloday
 Group=meloday
 WorkingDirectory=/srv/meloday/app
+Environment=HOSTNAME=127.0.0.1
 EnvironmentFile=/etc/meloday/meloday.env
 ExecStart=/usr/bin/node /srv/meloday/app/.next/standalone/server.js
 Restart=on-failure

@@ -25,6 +25,6 @@ The default development provider mode is `fake`, so the complete UI flow can be 
 
 ## Production notes
 
-Run one standalone Node process behind Nginx, keep `MELODAY_DATABASE_PATH` and `MELODAY_MEDIA_DIR` on a persistent disk, enable SQLite WAL, and back up both paths. The generation runner intentionally marks in-flight work as failed after a process restart; the user can retry without provider polling or hidden background work.
+Run one standalone Node process behind Nginx, keep `MELODAY_DATABASE_PATH` and `MELODAY_MEDIA_DIR` on a persistent disk, enable SQLite WAL, and back up both paths. The generation runner resumes queued stages on startup. Each stage has one automatic retry for temporary provider failures. A provider call interrupted by a restart can be retried from the task list, preserving the outputs of earlier stages. The default media request timeout is five minutes.
 
 See [`deploy/README.md`](deploy/README.md) for Debian/systemd/Nginx setup.

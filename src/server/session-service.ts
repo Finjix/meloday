@@ -1,11 +1,15 @@
 import { HttpError } from "./errors";
 import { expiresAtIso } from "./config";
-import { claimActiveSessionForGeneration, createActiveSession, deleteActiveSession, deleteSessionMessage, getActiveSession, getSessionMessages, addSessionMessage, markExpiredSessions, setActiveSessionStatus, touchActiveSession } from "./repositories";
-import { DEFAULT_AGENT_STATE, EMPTY_DIARY_DRAFT, draftText, mergeAgentState, type AgentState, type DiaryDraft, type MusicDirection, type SessionSnapshot } from "@/lib/types";
-import { generateAgentTurn } from "./providers";
+import { createActiveSession, deleteActiveSession, getActiveSession, getGenerationJob, getSessionMessages, addSessionMessage, markExpiredSessions, setActiveSessionStatus, touchActiveSession } from "./repositories";
+import { DEFAULT_AGENT_STATE, EMPTY_DIARY_DRAFT, draftText, mergeAgentState, type AgentState, type DiaryDraft, type MusicDirection, type SessionSnapshot, type GenerationJob } from "@/lib/types";
+import { declinesGeneration, explicitlyRequestsGeneration, generateAgentTurn, needsImmediateSupport } from "./providers";
 import { enforceRateLimit } from "./rate-limit";
 
-const pendingMessages = new Set<string>();
+import { getDb } from "./db";
+import { queueSessionGeneration } from "./generation";
+
+const runtime = globalThis as typeof globalThis & { __melodayPendingMessages?: Set<string> };
+const pendingMessages = runtime.__melodayPendingMessages ??= new Set<string>();
 
 export function assertSessionIdle(id: string): void {
   if (pendingMessages.has(id)) throw new HttpError(409, "MESSAGE_IN_PROGRESS", "请等待当前回复完成。");
@@ -41,14 +45,14 @@ type QuickMusicDetails = {
 const quickMusicPresets: Record<QuickMusicPreset, QuickMusicDetails> = {
   relax: {
     userMessage: "我想放松一下，听一段音乐。",
-    agentMessage: "好，先放慢一点呼吸。我正在为你生成一段舒缓的旋律。",
+    agentMessage: "好，给此刻留下一段舒缓的旋律。",
     diaryText: "想给自己留一点安静的时间，在舒缓的旋律里慢慢放松下来。",
     emotion: "放松",
     musicDirection: { mood: "宁静、放松、治愈", tempo: "慢速", style: "舒缓的氛围音乐", instruments: ["轻柔钢琴", "环境音", "温暖弦乐"] },
   },
   move: {
     userMessage: "我想动起来，听一段欢快的音乐。",
-    agentMessage: "好呀！我正在为你生成一段轻快、有活力的旋律。",
+    agentMessage: "好呀，给此刻留下一段轻快、有活力的旋律。",
     diaryText: "想让身体和心情都跟着节奏轻快起来，给此刻一点明亮的能量。",
     emotion: "欢快",
     musicDirection: { mood: "欢快、明亮、充满活力", tempo: "中快速", style: "轻快的流行电子音乐", instruments: ["律动鼓点", "明亮吉他", "合成器"] },
@@ -91,25 +95,32 @@ function assertActive(id: string, userId: string): SessionSnapshot {
   return snapshot;
 }
 
-function explicitlyRequestsGeneration(content: string): boolean {
-  const text = content.trim();
-  return /^(开始生成(?:吧)?|就这些了?|帮我生成音乐|生成音乐|可以生成了?|可以开始了?|开始吧|做成音乐)[。！!，,]?$/i.test(text) || /(?:重新|再)生成|(?:换成|换个|改成|改为).*(?:音乐|旋律|曲子|风格|节奏|配器)|(?:音乐|旋律|曲子).*(?:换成|改成|改为)/i.test(text);
-}
+type MessageResult = {
+  snapshot: SessionSnapshot;
+  shouldGenerate: boolean;
+  generationReason: string | null;
+  job: GenerationJob | null;
+  generationError: string | null;
+};
 
-export async function receiveMessage(id: string, userId: string, userName: string, content: string): Promise<{ snapshot: SessionSnapshot; shouldGenerate: boolean; generationReason: string | null }> {
-  enforceRateLimit("message", userId, { limit: 40, windowMs: 60 * 60 * 1000 });
+export async function receiveMessage(id: string, userId: string, userName: string, content: string, clientMessageId?: string): Promise<MessageResult> {
+  const db = getDb();
+  if (clientMessageId) {
+    const receipt = db.prepare(`
+      SELECT m.content, m.requested_job_id, m.generation_error FROM session_messages m
+      JOIN active_sessions s ON s.id = m.session_id WHERE s.user_id = ? AND s.id = ? AND m.client_id = ?
+    `).get(userId, id, clientMessageId) as { content: string; requested_job_id: string | null; generation_error: string | null } | undefined;
+    if (receipt) {
+      if (receipt.content !== content) throw new HttpError(409, "MESSAGE_CONFLICT", "这条消息已经发送，请刷新后再试。");
+      const job = receipt.requested_job_id ? getGenerationJob(receipt.requested_job_id, userId) : null;
+      return { snapshot: getSessionSnapshot(id, userId)!, shouldGenerate: Boolean(job), generationReason: null, job, generationError: receipt.generation_error };
+    }
+  }
   const before = assertActive(id, userId);
+  enforceRateLimit("message", userId, { limit: 40, windowMs: 60 * 60 * 1000 });
   pendingMessages.add(id);
   try {
-    const userMessage = addSessionMessage(id, "user", content);
-    const withUser = getSessionSnapshot(id, userId)!;
-    let reply;
-    try {
-      reply = await generateAgentTurn({ userName, userMessage: content, state: before.state, draft: before.draft, recentMessages: withUser.messages.slice(-12) });
-    } catch (error) {
-      deleteSessionMessage(userMessage.id);
-      throw error;
-    }
+    const reply = await generateAgentTurn({ userName, userMessage: content, state: before.state, draft: before.draft, recentMessages: before.messages.slice(-12) });
     const state = mergeAgentState(before.state, reply.statePatch);
     const draft: DiaryDraft = {
       ...before.draft,
@@ -117,14 +128,39 @@ export async function receiveMessage(id: string, userId: string, userName: strin
       turnsSinceOrganization: 0,
       recentText: [before.draft.recentText, content.trim()].filter(Boolean).join("\n"),
     };
-
+    const explicit = explicitlyRequestsGeneration(content);
+    const requested = !declinesGeneration(content) && !needsImmediateSupport(content) && (explicit || (draft.userTurnCount >= 8 && (reply.shouldGenerate || state.completeness >= 0.8)));
     const replyText = reply.replyParts.join("\n");
-    addSessionMessage(id, "agent", replyText);
-    touchActiveSession(id, { state, draft, expiresAt: expiresAtIso() });
-    const userRequestedGeneration = explicitlyRequestsGeneration(content);
-    const hasMinimumUserTurns = draft.userTurnCount >= 8;
-    const shouldGenerate = userRequestedGeneration || (hasMinimumUserTurns && (reply.shouldGenerate || state.completeness >= 0.8));
-    return { snapshot: getSessionSnapshot(id, userId)!, shouldGenerate, generationReason: userRequestedGeneration ? "用户主动要求生成" : reply.generationReason ?? (shouldGenerate ? "日记信息已经收集完成" : null) };
+    const recordTurn = (job: GenerationJob | null, generationError: string | null) => {
+      const message = addSessionMessage(id, "user", content);
+      db.prepare("UPDATE session_messages SET client_id = ?, requested_job_id = ?, generation_error = ? WHERE id = ?")
+        .run(clientMessageId ?? null, job?.id ?? null, generationError, message.id);
+      // The application owns statements about work starting. A model reply alone never enqueues work.
+      let text = replyText;
+      if (job) text = "已经记下你的故事，音乐日记已加入生成队列。";
+      else if (generationError) text = "已经记下你的故事。可以稍后点“结束交流并生成”继续。";
+      else if (reply.shouldGenerate || /(?:正在|现在|开始|马上|这就|已经|接下来(?:会)?|我(?:会|来))[^，,。！？\n]{0,28}(?:生成|制作|创作|谱写|写成|整理成)/u.test(replyText)) {
+        text = "我记下了。你还想补充什么细节？";
+      }
+      addSessionMessage(id, "agent", text);
+      touchActiveSession(id, { state, draft, expiresAt: expiresAtIso() });
+    };
+
+    let job: GenerationJob | null = null;
+    let generationError: string | null = null;
+    if (requested) {
+      try {
+        job = await queueSessionGeneration({ sessionId: id, userId, musicDirection: state.musicDirection }, queued => recordTurn(queued, null));
+      } catch (error) {
+        generationError = error instanceof HttpError ? error.message : "任务暂时无法启动，请稍后再试。";
+      }
+    }
+    if (!job) db.transaction(() => recordTurn(null, generationError))();
+    return {
+      snapshot: getSessionSnapshot(id, userId)!, shouldGenerate: Boolean(job),
+      generationReason: job ? (explicit ? "用户主动要求生成" : reply.generationReason ?? "日记信息已经收集完成") : null,
+      job, generationError,
+    };
   } finally {
     pendingMessages.delete(id);
   }
@@ -136,17 +172,9 @@ export function endSession(id: string, userId: string): void {
   deleteActiveSession(id);
 }
 
-export function markSessionGenerating(id: string, userId: string): SessionSnapshot {
-  assertActive(id, userId);
-  if (!claimActiveSessionForGeneration(id, userId)) {
-    throw new HttpError(409, "SESSION_NOT_ACTIVE", "当前日记不在可生成状态。");
-  }
-  return getSessionSnapshot(id, userId)!;
-}
-
 export function markSessionActive(id: string, userId: string): void {
-  const snapshot = getSessionSnapshot(id, userId);
-  if (snapshot) touchActiveSession(id, { state: snapshot.state, draft: snapshot.draft, status: "active", expiresAt: expiresAtIso() });
+  getDb().prepare("UPDATE active_sessions SET status = 'active', last_activity_at = ?, expires_at = ? WHERE id = ? AND user_id = ? AND status = 'generating'")
+    .run(new Date().toISOString(), expiresAtIso(), id, userId);
 }
 
 export function sessionBody(id: string, userId: string): { text: string; state: AgentState } {

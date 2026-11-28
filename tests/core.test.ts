@@ -332,8 +332,14 @@ test("API flow covers auth, generation, save, publish and isolation", async () =
   const saved = (await read(await saveRoute.POST(jsonRequest(`/api/generations/${regenerated.id}/save`, "POST", {}, cookie), context(regenerated.id)))).data;
   assert.equal(saved.id, (await read(await diariesRoute.GET(jsonRequest("/api/diaries", "GET", undefined, cookie)))).data.entries[0].id);
   assert.equal(saved.photoAssetId, privatePhotoId);
-  const edited = (await read(await diaryRoute.PATCH(jsonRequest(`/api/diaries/${saved.id}`, "PATCH", { title: "改过的标题", summary: "新的摘要", body: "今天下过雨。" }, cookie), context(saved.id)))).data;
+  const longBody = "今天下过雨。".repeat(2500);
+  const edited = (await read(await diaryRoute.PATCH(jsonRequest(`/api/diaries/${saved.id}`, "PATCH", { title: "改过的标题", summary: "新的摘要", body: longBody }, cookie), context(saved.id)))).data;
   assert.equal(edited.title, "改过的标题");
+  assert.equal(edited.body, longBody);
+  assert.equal((await diaryRoute.PATCH(jsonRequest(`/api/diaries/${saved.id}`, "PATCH", { title: edited.title, summary: "", body: "字".repeat(30001) }, cookie), context(saved.id))).status, 400);
+  assert.ok(edited.updatedAt > saved.updatedAt);
+  const oldEdit = { title: "旧标签页的修改", summary: "", body: "尚未保存", updatedAt: saved.updatedAt };
+  assert.equal((await diaryRoute.PATCH(jsonRequest(`/api/diaries/${saved.id}`, "PATCH", oldEdit, cookie), context(saved.id))).status, 409);
   const firstRevision = (await read(await diaryRevisionsRoute.GET(jsonRequest(`/api/diaries/${saved.id}/revisions`, "GET", undefined, cookie), context(saved.id)))).data[0];
   assert.equal(firstRevision.title, saved.title);
   const newMusicJob = (await read(await diaryRegenerateRoute.POST(jsonRequest(`/api/diaries/${saved.id}/regenerate`, "POST", { kind: "music", feedback: "更轻一些" }, cookie), context(saved.id)))).data;
@@ -356,12 +362,32 @@ test("API flow covers auth, generation, save, publish and isolation", async () =
     coverStatus = (await read(await diaryRegenerationRoute.GET(jsonRequest(`/api/diary-regenerations/${coverJob.id}`, "GET", undefined, cookie), context(coverJob.id)))).data;
   }
   assert.equal(coverStatus.status, "succeeded", coverStatus.errorMessage ?? "cover update did not succeed");
-  assert.notEqual((await read(await diaryRoute.GET(jsonRequest(`/api/diaries/${saved.id}`, "GET", undefined, cookie), context(saved.id)))).data.coverAssetId, saved.coverAssetId);
+  const currentEntry = (await read(await diaryRoute.GET(jsonRequest(`/api/diaries/${saved.id}`, "GET", undefined, cookie), context(saved.id)))).data;
+  assert.notEqual(currentEntry.coverAssetId, saved.coverAssetId);
 
-  assert.equal((await read(await publishRoute.POST(jsonRequest(`/api/diaries/${saved.id}/publish`, "POST", {}, cookie), context(saved.id)))).data.publishedAt !== null, true);
+  const author = repositories.getUserByUsername("apiuser")!;
+  const publish = (body: unknown) => publishRoute.POST(jsonRequest(`/api/diaries/${saved.id}/publish`, "POST", body, cookie), context(saved.id));
+  const preview = { confirmed: true, updatedAt: currentEntry.updatedAt, displayName: author.displayName, avatarAssetId: author.avatarAssetId };
+  assert.notEqual(author.displayName, author.username);
+  assert.equal((await publish({})).status, 400);
+  assert.equal((await publish({ ...preview, updatedAt: "old" })).status, 409);
+  assert.equal((await publish({ ...preview, displayName: "旧昵称" })).status, 409);
+  assert.equal(repositories.getSharedDiaryEntry(saved.id), null);
+  const publishedAt = (await read(await publish(preview))).data.publishedAt;
+  assert.ok(publishedAt);
+  assert.equal((await read(await publish(preview))).data.publishedAt, publishedAt);
+  // Older accounts stored the login name in both profile fields.
+  database.getDb().prepare("UPDATE users SET display_name = username WHERE id = ?").run(author.id);
+  const shared = repositories.getSharedDiaryEntry(saved.id)!;
+  assert.deepEqual(Object.keys(shared).sort(), ["audioAssetId", "authorAvatarAssetId", "authorName", "coverAssetId", "id", "publishedAt", "summary", "title"]);
+  assert.equal(shared.authorName, "Meloday 听友");
+  repositories.updateUserProfile(author.id, { displayName: "雨声", agentName: "私下的称呼" });
+  assert.equal(repositories.getSharedDiaryEntry(saved.id)?.authorName, "雨声");
   await assert.rejects(() => media.readMediaForUser(privatePhotoId, null), (error) => assertHttpError(error, "MEDIA_NOT_FOUND"));
-  assert.equal((await read(await communityRoute.GET(jsonRequest("/api/community", "GET")))).data.items.length, 1);
+  assert.equal((await read(await communityRoute.GET(jsonRequest("/api/community", "GET")))).data.items[0].authorName, "雨声");
   assert.equal((await read(await unpublishRoute.POST(jsonRequest(`/api/diaries/${saved.id}/unpublish`, "POST", {}, cookie), context(saved.id)))).data.publishedAt, null);
+  assert.equal(repositories.getSharedDiaryEntry(saved.id), null);
+  await assert.rejects(() => media.readMediaForUser(currentEntry.audioAssetId, null), (error) => assertHttpError(error, "MEDIA_NOT_FOUND"));
 
   const secondUserResponse = await registerRoute.POST(jsonRequest("/api/auth/register", "POST", { username: "second1", password: "second password", confirmPassword: "second password" }));
   const secondCookie = getCookie(secondUserResponse);
@@ -383,18 +409,23 @@ test("API flow covers auth, generation, save, publish and isolation", async () =
 });
 
 
-test("opening a maintenance connection preserves jobs; startup explicitly recovers them", async () => {
+test("a maintenance connection leaves a queued generation for startup to resume", async () => {
   await loadRuntime(); repositories.resetSchemaForTests();
   const user = repositories.createUser({ username: "recovery", displayName: "Recovery", passwordHash: "test" });
-  const sessionId = repositories.createActiveSession({ userId: user.id, expiresAt: new Date(Date.now() + 86400000).toISOString() });
-  const job = repositories.createGenerationJob({ sessionId, userId: user.id, musicDirection: types.DEFAULT_AGENT_STATE.musicDirection });
-  repositories.claimActiveSessionForGeneration(sessionId, user.id);
+  const { newQuickMusicSession } = await import("../src/server/session-service");
+  const session = newQuickMusicSession(user.id, "relax");
+  const job = repositories.createGenerationJob({ sessionId: session.id, userId: user.id, musicDirection: session.state.musicDirection });
+  repositories.claimActiveSessionForGeneration(session.id, user.id);
   database.closeDb();
   assert.equal(repositories.getGenerationJob(job.id, user.id)?.status, "queued");
-  assert.equal(repositories.getActiveSession(sessionId, user.id)?.status, "generating");
-  database.recoverInterruptedJobs();
-  assert.equal(repositories.getGenerationJob(job.id, user.id)?.status, "failed");
-  assert.equal(repositories.getActiveSession(sessionId, user.id)?.status, "active");
+  assert.equal(repositories.getActiveSession(session.id, user.id)?.status, "generating");
+  const { recoverNodeGenerationQueue } = await import("../src/server/generation-queue");
+  recoverNodeGenerationQueue();
+  recoverNodeGenerationQueue();
+  for (let index = 0; index < 100 && repositories.getGenerationJob(job.id, user.id)?.status !== "succeeded"; index++)
+    await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(repositories.getGenerationJob(job.id, user.id)?.status, "succeeded");
+  assert.equal(repositories.getActiveSession(session.id, user.id)?.status, "active");
 });
 
 test("alarms resume queued stages and release interrupted sessions without replaying the provider call", async () => {

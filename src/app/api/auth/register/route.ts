@@ -17,7 +17,7 @@ export async function POST(request: Request) {
     if (getUserByUsername(username)) return NextResponse.json({ error: { code: "USERNAME_TAKEN", message: "这个用户名已经被使用了。" } }, { status: 409 });
     const passwordHash = await hashPassword(password);
     if (getUserByUsername(username)) return NextResponse.json({ error: { code: "USERNAME_TAKEN", message: "这个用户名已经被使用了。" } }, { status: 409 });
-    const user = createUser({ username, displayName: username, passwordHash });
+    const user = createUser({ username, passwordHash });
     const response = ok({ user, capacity: { used: 0, limit: user.diaryLimit } });
     setSessionCookie(response, createSessionCookie(user.id), request);
     return response;

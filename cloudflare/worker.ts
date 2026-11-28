@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import app from "vinext/server/fetch-handler";
 import { cleanupTransientData } from "../src/server/cleanup";
 import { runWithDurableStorage } from "../src/server/durable-runtime";
-import { runGenerationQueueAlarm } from "../src/server/generation-queue";
+import { restoreGenerationAlarm, runGenerationQueueAlarm } from "../src/server/generation-queue";
 
 interface Env {
   DATABASE: DurableObjectNamespace<MelodayDatabase>;
@@ -10,6 +10,12 @@ interface Env {
 }
 
 export class MelodayDatabase extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Imported jobs and jobs left after exhausted alarm deliveries still need a wake-up.
+    ctx.blockConcurrencyWhile(() => runWithDurableStorage(ctx.storage, restoreGenerationAlarm));
+  }
+
   fetch(request: Request): Promise<Response> {
     return runWithDurableStorage(this.ctx.storage, () =>
       app.fetch(request, this.env, { waitUntil: this.ctx.waitUntil.bind(this.ctx) })
@@ -17,7 +23,10 @@ export class MelodayDatabase extends DurableObject<Env> {
   }
 
   cleanup() {
-    return runWithDurableStorage(this.ctx.storage, cleanupTransientData);
+    return runWithDurableStorage(this.ctx.storage, async () => {
+      await restoreGenerationAlarm();
+      return cleanupTransientData();
+    });
   }
 
   alarm(): Promise<void> {

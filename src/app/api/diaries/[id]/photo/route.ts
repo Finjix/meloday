@@ -1,6 +1,6 @@
-import { apiError, ok } from "@/server/errors";
+import { apiError, HttpError, ok } from "@/server/errors";
 import { assertSameOrigin, requireRequestUser } from "@/server/auth";
-import { setDiaryPhoto } from "@/server/repositories";
+import { getDiaryEntry, setDiaryPhoto } from "@/server/repositories";
 import { uploadPhoto } from "@/server/photo";
 import { removeOrphanedMedia } from "@/server/media";
 
@@ -12,6 +12,7 @@ export async function POST(request: Request, context: Context) {
     assertSameOrigin(request);
     const user = requireRequestUser(request);
     const { id } = await context.params;
+    if (!getDiaryEntry(id, user.id)) throw new HttpError(404, "DIARY_NOT_FOUND", "找不到这一页。");
     const assetId = await uploadPhoto(request, user.id);
     const entry = setDiaryPhoto(id, user.id, assetId);
     await removeOrphanedMedia();

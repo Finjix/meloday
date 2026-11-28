@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { ensureRuntimeDirs, config, expiresAtIso } from "./config";
+import { ensureRuntimeDirs, config } from "./config";
 import { getDurableStorage, type DurableStorage, type SqlValue } from "./durable-runtime";
 
 interface AppDatabase {
@@ -210,6 +210,27 @@ const migrations: Array<{ version: number; sql: string }> = [
       CREATE INDEX idx_diary_checkins_user_date ON diary_checkins(user_id, checkin_date DESC);
     `,
   },
+  {
+    version: 8,
+    sql: `
+      ALTER TABLE generation_jobs ADD COLUMN cancelled_at TEXT;
+      ALTER TABLE generation_jobs ADD COLUMN stage_attempts INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE diary_regeneration_jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE diary_regeneration_jobs ADD COLUMN source_updated_at TEXT;
+      ALTER TABLE session_messages ADD COLUMN client_id TEXT;
+      ALTER TABLE session_messages ADD COLUMN requested_job_id TEXT;
+      ALTER TABLE session_messages ADD COLUMN generation_error TEXT;
+      CREATE UNIQUE INDEX idx_session_message_client ON session_messages(session_id, client_id) WHERE client_id IS NOT NULL;
+      CREATE INDEX idx_generation_session_time ON generation_jobs(session_id, created_at DESC);
+    `,
+  },
+  {
+    version: 9,
+    sql: `
+      ALTER TABLE users ADD COLUMN recovery_code_hash TEXT;
+      ALTER TABLE users ADD COLUMN recovery_expires_at TEXT;
+    `,
+  },
 ];
 
 function openNodeDatabase(): AppDatabase {
@@ -297,16 +318,4 @@ export function closeDb(): void {
   const globalDb = globalThis as GlobalWithDb;
   globalDb.__melodayDb?.close();
   delete globalDb.__melodayDb;
-}
-
-// Recovery belongs to server startup, never to migration or cleanup connections.
-export function recoverInterruptedJobs(): void {
-  if (getDurableStorage()) return;
-  const database = getDb();
-  database.transaction(() => {
-    const now = new Date().toISOString();
-    database.prepare("UPDATE generation_jobs SET status = 'failed', audio_asset_id = NULL, cover_asset_id = NULL, error_message = '服务重启后任务已结束，请重新生成。', updated_at = ? WHERE status IN ('queued', 'running')").run(now);
-    database.prepare("UPDATE active_sessions SET status = 'active', last_activity_at = ?, expires_at = ? WHERE status = 'generating'").run(now, expiresAtIso());
-    database.prepare("UPDATE diary_regeneration_jobs SET status = 'failed', asset_id = NULL, error_message = '服务重启后任务已结束，请重试。', updated_at = ? WHERE status IN ('queued', 'running')").run(now);
-  })();
 }

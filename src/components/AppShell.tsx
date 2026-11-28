@@ -7,14 +7,23 @@ import { useAuth } from "./AuthContext";
 import { BottomNav } from "./BottomNav";
 import { AppIcon, BrandMark } from "./AppIcon";
 
-export function AppShell({ children, title, requireAuth = true }: { children: ReactNode; title?: string; requireAuth?: boolean }) {
-  const { user, loading } = useAuth();
+export function AppShell({ children, title, requireAuth = true, guestContent }: { children: ReactNode; title?: string; requireAuth?: boolean; guestContent?: ReactNode }) {
+  const { user, loading, error, refresh } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
 
   useEffect(() => {
-    if (!loading && requireAuth && !user) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
-  }, [loading, requireAuth, user, router, pathname]);
+    if (!error && !loading && requireAuth && !user && !guestContent) {
+      const next = pathname + window.location.search + window.location.hash;
+      router.replace(`/login?next=${encodeURIComponent(next)}`);
+    }
+  }, [error, loading, requireAuth, user, guestContent, router, pathname]);
+
+  if (!loading && error && requireAuth && !user) return <main className="loading-screen"><div>
+    <p role="alert">暂时无法读取登录状态，请检查网络后重试。</p>
+    <button type="button" className="button button-primary" onClick={() => void refresh()}>重试</button>
+  </div></main>;
+  if (!loading && !user && guestContent) return guestContent;
 
   if (loading || (requireAuth && !user)) {
     return <div className="loading-screen" role="status">
@@ -37,7 +46,7 @@ export function AppShell({ children, title, requireAuth = true }: { children: Re
             </>}
           </div>
         </header>
-        <section key={pathname} className="app-content">{children}</section>
+        <section key={`${user?.id ?? "guest"}:${pathname}`} className="app-content">{children}</section>
         {user && <BottomNav />}
       </div>
     </main>
