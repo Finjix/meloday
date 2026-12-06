@@ -13,6 +13,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { ImagePreview } from "./ImagePreview";
 import { AppIcon } from "./AppIcon";
 import { ShareDiaryButton } from "./ShareDiaryButton";
+import { VinylArt } from "./VinylArt";
 
 const revisionLabels: Record<DiaryRevision["reason"], string> = {
   edit: "文字或照片修改前", music: "音乐更新前", cover: "封面更新前", restore: "恢复版本前",
@@ -31,6 +32,7 @@ export function DiaryDetail({ id }: { id: string }) {
   const [feedback, setFeedback] = useState("");
   const [job, setJob] = useState<DiaryRegeneration | null>(null);
   const [error, setError] = useState("");
+  const [playing, setPlaying] = useState(false);
 
   const refresh = useCallback(async () => {
     const [nextEntry, nextRevisions] = await Promise.all([
@@ -141,12 +143,17 @@ export function DiaryDetail({ id }: { id: string }) {
     </div>
     {error && <div className="notice" role="alert">{error}</div>}
     <article className="saved-card">
-      <div className="saved-cover">{cover ? <ImagePreview src={cover} alt="音乐日记封面" className="image-preview-fill"><Image src={cover} alt="音乐日记封面" fill sizes="(max-width: 700px) 310px, 300px" unoptimized /></ImagePreview> : <div className="cover-placeholder"><AppIcon name="disc" /></div>}</div>
+      <div className="saved-cover saved-cover--stage">
+        {/* Stage decoration: mist wash, positioning ring, level ticks, wave. The
+            desktop frame has none of these, so CSS hides it above 600px. */}
+        <img className="saved-cover__stage" src="/brand/vinyl-stage.svg" alt="" aria-hidden="true" />
+        <div className="saved-cover__disc">{cover ? <ImagePreview src={cover} alt="音乐日记封面" className="image-preview-fill"><div className={`vinyl-platter ${playing ? "vinyl-platter--spinning" : "vinyl-platter--paused"}`}><VinylArt src={cover} alt="音乐日记封面" /></div></ImagePreview> : <div className="cover-placeholder"><AppIcon name="disc" /></div>}</div>
+      </div>
       <div className="saved-main"><span className="eyebrow">{formatDate(entry.createdAt)}</span><h1>{entry.title}</h1><p className="saved-summary">{entry.summary}</p>
         {entry.musicDirection.mood && <details><summary>音乐心情 · {mood.primary}{mood.intensity && `（${mood.intensity}）`}</summary>
           <p>{entry.musicDirection.mood}</p>
         </details>}
-        {audio && <AudioPlayer src={audio} />}</div>
+        {audio && <AudioPlayer src={audio} onPlayingChange={setPlaying} />}</div>
     </article>
 
     <section className="diary-editor-panel" aria-label="日记正文与编辑">

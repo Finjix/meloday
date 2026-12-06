@@ -1,12 +1,16 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { useEffect, useId } from "react";
+import { useEffect, useId, useRef } from "react";
+import { useDialogFocus } from "@/lib/use-dialog-focus";
 import { AppIcon } from "./AppIcon";
 
 export function ConfirmDialog({ open, title, description, confirmLabel, busy, onCancel, onConfirm }: { open: boolean; title: string; description: string; confirmLabel: string; busy?: boolean; onCancel: () => void; onConfirm: () => void }) {
   const titleId = useId();
   const descriptionId = useId();
+  const panelRef = useRef<HTMLElement>(null);
+
+  useDialogFocus(open, panelRef);
 
   useEffect(() => {
     if (!open) return;
@@ -25,7 +29,7 @@ export function ConfirmDialog({ open, title, description, confirmLabel, busy, on
   if (!open) return null;
 
   return createPortal(<div className="confirm-dialog-backdrop" role="presentation" onClick={() => { if (!busy) onCancel(); }}>
-    <section className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} onClick={(event) => event.stopPropagation()}>
+    <section ref={panelRef} className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} onClick={(event) => event.stopPropagation()}>
       <h2 id={titleId}>{title}</h2>
       {description && <p id={descriptionId}>{description}</p>}
       <div className="confirm-dialog-actions">

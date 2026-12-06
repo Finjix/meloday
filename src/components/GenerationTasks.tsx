@@ -92,6 +92,8 @@ function TaskList() {
     <ul>{jobs.map((job) => <li key={job.id}>
       <div className="generation-task-copy">
         <strong>{job.title || "音乐日记"}</strong>
+        {/* Mobile-only waveform beside the title; the desktop frame has none here. */}
+        <img className="generation-task-wave" src="/brand/wave-mini-card.svg" alt="" aria-hidden="true" />
         <small>{formatDate(job.createdAt)} {formatTime(job.createdAt)} · {generationLabel(job)}</small>
         {job.errorMessage && (generationPending(job) || job.status === "failed") && <small>{job.errorMessage}</small>}
       </div>

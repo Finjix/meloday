@@ -15,3 +15,17 @@ dist/
 .vinext/
 .dev.vars
 .dev.vars.*
+
+# Local tooling caches and WorkBuddy project data
+.npm-cache/
+.workbuddy/
+
+# UI audit export package (screenshots generated for design review)
+exports/
+
+# Generated brand explorations that no page references (8.5 MB of PNGs).
+# Add with `git add -f` if they ever get wired up.
+public/brand/A_single_vinyl_record_viewed_f_*.png
+public/brand/Abstract_*.png
+public/brand/Minimal_*.png
+public/brand/Top_down_view_of_a_minimalist__*.png

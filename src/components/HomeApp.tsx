@@ -105,7 +105,11 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
         rememberSession(user.id, active?.id ?? null);
         setSession(active && active.status === "generating" && latest && !generationPending(latest) ? { ...active, status: "active" } : active);
         setJob(latest);
-        setGenerationCardOpen(latest?.status === "succeeded");
+        // A finished job from a previous visit stays collapsed behind the
+        // "查看成品" button: auto-opening it on every home entry would cover
+        // the composer the user came back to write in. Only a job that
+        // finishes while this page is watching pops the card open (see poll).
+        setGenerationCardOpen(false);
         setPendingPhoto(photo);
         if (active) {
           let draft = readWritingDraft(user.id, active.id);
@@ -410,6 +414,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
 
   return <div className={`page-scroll home-page${session ? " home-page--session" : ""}`} style={pageStyle}>
     {!session && <div className="home-heading">
+      <div className="hero-vinyl" aria-hidden="true"><div className="vinyl-platter vinyl-platter--spinning" /></div>
       <div className="studio-hero-content">
         <p className="studio-greeting">{currentGreeting()}{user.agentName}</p>
         <h1>把今天写成歌<span>。</span></h1>
@@ -475,7 +480,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
       {generationReady && generationCardOpen && <GenerationCard job={job} onSave={saveJob} onBack={() => setGenerationCardOpen(false)} saving={saving} error={saveError} />}
       <div key={session.id} className="home-writing home-writing--enter">
         <section className="agent-panel" aria-label={`${user.agentName} 的当前回复`}>
-          <div className="agent-avatar" aria-hidden="true"><AppIcon name="chat" /></div>
+          <div className="agent-avatar" aria-hidden="true"><AppIcon name="note" /></div>
           <div className="agent-bubble">
             <div className="agent-bubble-content" aria-live="polite" aria-atomic="true">
               {sending ? <div className="agent-thinking" role="status"><span className="typing-dots" aria-hidden="true"><i /><i /><i /></span><span>正在倾听…</span></div> : agentReplyError ? <div className="agent-reply-error" role="alert"><span>{agentReplyError}</span><button type="button" disabled={editingDisabled || !input.trim()} onClick={() => void sendMessage()}>重试</button></div> : latestAgentMessage ? <AnimatedAgentMessage key={latestAgentMessage.id} content={latestAgentMessage.content} /> : <div className="agent-message"><p>今天有什么值得记下来的？</p></div>}
@@ -489,13 +494,22 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
           {photoPreview}
         </section>
         <div className="home-session-footer">
-          {generating && job && <section className="creation-progress">
+          {generating && job && <section className="creation-progress creation-progress--staged">
             <div role="status"><strong>{generationLabel(job)}</strong><p>{pollError || <>{job.errorMessage || "预计需要几分钟。"}可到<Link href="/diary">日记本</Link>查看进度。</>}</p></div>
+            <ol className="stage-track" aria-label="生成阶段">
+              {(["finalizing", "music", "cover", "complete"] as const).map((stage, index) => {
+                const order = ["finalizing", "music", "cover", "complete"];
+                const current = order.indexOf(job.stage);
+                const state = index < current ? "is-done" : index === current ? "is-active" : "";
+                const labels = { finalizing: "整理日记", music: "谱写音乐", cover: "绘制封面", complete: "完成" };
+                return <li key={stage} className={state} aria-current={index === current ? "step" : undefined}>{labels[stage]}</li>;
+              })}
+            </ol>
             <button type="button" className="button button-ghost" disabled={busy} onClick={() => void updateGeneration("cancel")}>取消生成</button>
           </section>}
           {job?.status === "failed" && <section className="generation-failed" role="alert"><div><strong>{generationLabel(job)}</strong><p>{job.errorMessage || "可以从中断的步骤继续。"}</p></div><button className="button button-ghost" disabled={busy} onClick={() => void updateGeneration("retry")}>再试一次</button></section>}
           {job?.status === "cancelled" && <div className="creation-progress" role="status">生成已取消，可以继续编辑草稿。</div>}
-          {generationReady && !generationCardOpen && <section className="creation-progress"><strong>音乐日记已完成</strong><button type="button" className="button button-primary" onClick={() => { setSaveError(""); setGenerationCardOpen(true); }}>查看成品</button></section>}
+          {generationReady && !generationCardOpen && <section className="creation-progress"><strong>音乐日记已完成</strong><img className="creation-progress__wave creation-progress__wave--desktop" src="/brand/wave-pill-desktop.svg" alt="" aria-hidden="true" /><img className="creation-progress__wave creation-progress__wave--mobile" src="/brand/wave-pill-mobile.svg" alt="" aria-hidden="true" /><button type="button" className="button button-primary" onClick={() => { setSaveError(""); setGenerationCardOpen(true); }}>查看成品</button></section>}
           {noticeView}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
             <div className="composer-input">

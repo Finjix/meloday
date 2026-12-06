@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useDialogFocus } from "@/lib/use-dialog-focus";
 import { AppIcon } from "./AppIcon";
 
 const products = [
@@ -15,6 +16,9 @@ const products = [
 
 export function PurchaseDialog({ onClose }: { onClose: () => void }) {
   const titleId = useId();
+  const panelRef = useRef<HTMLElement>(null);
+
+  useDialogFocus(true, panelRef);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -28,7 +32,7 @@ export function PurchaseDialog({ onClose }: { onClose: () => void }) {
   }, [onClose]);
 
   return createPortal(<div className="purchase-backdrop" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={onClose}>
-    <section className="purchase-dialog" onClick={(event) => event.stopPropagation()}>
+    <section ref={panelRef} className="purchase-dialog" onClick={(event) => event.stopPropagation()}>
       <button type="button" className="shared-diary-close" onClick={onClose} aria-label="关闭扩容方案"><AppIcon name="close" /></button>
       <h2 id={titleId}>日记扩容</h2>
       <p>免费日记本初始可存 30 篇，每累计打卡 7 天增加 1 篇容量。</p>

@@ -10,7 +10,7 @@ export function Welcome() {
     <figure className="welcome-sample">
       <figcaption><small>音乐日记示例</small><h2>雨停后的回家路</h2></figcaption>
       <p>拐过街角时雨刚好停了。我收起伞，多走了一站路，听鞋底踩过水洼的声音。</p>
-      <AudioPlayer src="/samples/after-rain.mp3" />
+      <AudioPlayer src="/samples/after-rain.mp3" cover="/brand/cover-fallback.webp" coverAlt="" />
     </figure>
     <div className="welcome-actions">
       <Link className="button button-primary" href="/register">创建我的免费日记本</Link>

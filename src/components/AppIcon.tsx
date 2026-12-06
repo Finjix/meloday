@@ -17,6 +17,12 @@ const icons = {
     <ellipse cx="6.4" cy="17.9" rx="2.6" ry="1.9" />
     <ellipse cx="16.4" cy="15.9" rx="2.6" ry="1.9" />
   </>,
+  /* Flat solid note: the writing companion's mark. No strokes, so it stays
+     crisp at avatar size (23px) where an outlined note turns to mush. */
+  note: <>
+    <ellipse cx="9.1" cy="17.4" rx="3.7" ry="2.8" transform="rotate(-20 9.1 17.4)" className="icon-fill" />
+    <path d="M11.9 17.1V5.6c0-.7.6-1.2 1.3-1 3 .8 5.2 3.3 5.3 6.4.02.6-.4 1.1-1 1.1-.5 0-.95-.35-1.05-.85-.5-1.7-1.75-3-3.35-3.55V17.1Z" className="icon-fill" />
+  </>,
   chat: <path d="M19.5 11.5a7.5 7.5 0 0 1-7.5 7.5 8 8 0 0 1-2.9-.55L4.5 20l1.5-4.1a7.5 7.5 0 1 1 13.5-4.4ZM9 11.5h6" />,
   selected: <><circle cx="12" cy="12" r="8.5" /><path d="m8.5 12 2.25 2.25L15.5 9.5" /></>,
   photo: <>
@@ -58,6 +64,12 @@ const icons = {
   trash: <><path d="m6 7 .8 11a2 2 0 0 0 2 2h6.4a2 2 0 0 0 2-2L18 7Z" className="icon-tint" /><path d="M4.5 7h15M9.3 7V5.5A1.5 1.5 0 0 1 10.8 4h2.4a1.5 1.5 0 0 1 1.5 1.5V7m-4.5 4v5m3.6-5v5" /></>,
   edit: <><path d="m5 19 1-4.8L15.4 5a2.6 2.6 0 0 1 3.6 3.7L9.8 18Z" className="icon-tint" /><path d="m13.8 6.7 3.5 3.5" /></>,
   share: <><path d="M8 10H5.5a1 1 0 0 0-1 1v7a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-7a1 1 0 0 0-1-1H16" className="icon-tint" /><path d="M12 15V4m-3.5 3.5L12 4l3.5 3.5" /></>,
+  circle: <>
+    <circle cx="12" cy="12" r="8.6" className="icon-tint" />
+    <circle cx="12" cy="8.4" r="1.5" className="icon-fill" />
+    <circle cx="15.2" cy="14" r="1.5" className="icon-fill" />
+    <circle cx="8.8" cy="14" r="1.5" className="icon-fill" />
+  </>,
   lock: <><rect x="5" y="10" width="14" height="10" rx="2.6" className="icon-tint" /><path d="M8.2 10V7.8a3.8 3.8 0 1 1 7.6 0V10M12 14.4v2" /></>,
   history: <><path d="M4.6 11a7.7 7.7 0 1 1 1.75 6.2M4.6 6.7V11H9m3-3v4l2.8 1.7" /></>,
   check: <path d="m5.5 12 4.1 4.2 8.9-9" />,

@@ -1,14 +1,18 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useDialogFocus } from "@/lib/use-dialog-focus";
 import { AppIcon } from "./AppIcon";
 
 export function ImagePreview({ src, alt, className, children }: { src: string; alt: string; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
   const triggerClassName = ["image-preview-trigger", className].filter(Boolean).join(" ");
+
+  useDialogFocus(open, panelRef);
 
   useEffect(() => {
     if (!open) return;
@@ -25,7 +29,7 @@ export function ImagePreview({ src, alt, className, children }: { src: string; a
   }, [open]);
 
   const overlay = open ? <div className="image-preview-backdrop" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={() => setOpen(false)}>
-    <div className="image-preview-panel" onClick={(event) => event.stopPropagation()}>
+    <div ref={panelRef} className="image-preview-panel" onClick={(event) => event.stopPropagation()}>
       <div className="image-preview-toolbar">
         <span id={titleId}>图片预览</span>
         <button type="button" className="image-preview-close" onClick={() => setOpen(false)} aria-label="关闭图片预览"><AppIcon name="close" /></button>

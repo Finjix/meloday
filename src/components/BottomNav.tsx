@@ -7,7 +7,7 @@ import { AppIcon } from "./AppIcon";
 const items = [
   { href: "/", label: "今天", icon: "calendar" },
   { href: "/diary", label: "日记本", icon: "diary" },
-  { href: "/community", label: "分享", icon: "share" },
+  { href: "/community", label: "圈子", icon: "circle" },
   { href: "/mine", label: "我的", icon: "profile" },
 ] as const;
 

@@ -1,11 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useState } from "react";
 import { apiFetch, formatDate, mediaUrl } from "@/lib/client";
 import type { SharedDiaryEntry } from "@/lib/types";
 import { AudioPlayer } from "./AudioPlayer";
-import { AppIcon } from "./AppIcon";
+import { VinylArt } from "./VinylArt";
 
 export function SharedDiaryDetail({ id }: { id: string }) {
   const [entry, setEntry] = useState<SharedDiaryEntry | null>(null);
@@ -21,5 +20,5 @@ export function SharedDiaryDetail({ id }: { id: string }) {
 
   const cover = mediaUrl(entry.coverAssetId);
   const audio = mediaUrl(entry.audioAssetId);
-  return <div className="page-scroll detail-page"><article className="saved-card shared-saved-card"><div className="saved-cover">{cover ? <Image src={cover} alt="分享日记封面" fill sizes="(max-width: 700px) 310px, 300px" unoptimized /> : <div className="cover-placeholder"><AppIcon name="disc" /></div>}</div><div className="saved-main"><span className="eyebrow">{entry.authorName} · {formatDate(entry.publishedAt)}</span><h1>{entry.title}</h1><p className="saved-summary">{entry.summary}</p>{audio && <AudioPlayer src={audio} />}</div></article></div>;
+  return <div className="page-scroll detail-page"><article className="saved-card shared-saved-card"><div className="saved-cover"><div className="vinyl-platter vinyl-platter--paused"><VinylArt src={cover} alt="分享日记封面" /></div></div><div className="saved-main"><span className="eyebrow">{entry.authorName} · {formatDate(entry.publishedAt)}</span><h1>{entry.title}</h1><p className="saved-summary">{entry.summary}</p>{audio && <AudioPlayer src={audio} />}</div></article></div>;
 }

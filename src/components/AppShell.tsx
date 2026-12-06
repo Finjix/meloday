@@ -5,9 +5,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { useAuth } from "./AuthContext";
 import { BottomNav } from "./BottomNav";
-import { AppIcon, BrandMark } from "./AppIcon";
+import { BrandMark } from "./AppIcon";
 
-export function AppShell({ children, title, requireAuth = true, guestContent }: { children: ReactNode; title?: string; requireAuth?: boolean; guestContent?: ReactNode }) {
+export function AppShell({ children, requireAuth = true, guestContent }: { children: ReactNode; title?: string; requireAuth?: boolean; guestContent?: ReactNode }) {
   const { user, loading, error, refresh } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
@@ -31,20 +31,14 @@ export function AppShell({ children, title, requireAuth = true, guestContent }: 
     </div>;
   }
 
-  const section = title ?? (pathname.startsWith("/diary") ? "日记本" : pathname.startsWith("/community") ? "分享" : pathname === "/mine" ? "我的" : "今天");
-
   return (
     <main className="app-root">
       <div className={user ? "app-shell app-shell--signed-in" : "app-shell"}>
         <header className="topbar">
           <Link href="/" className="brand-mark" aria-label="Meloday 首页"><BrandMark /></Link>
-          <div className="topbar-right">
-            <span className="topbar-title">{section}</span>
-            {user && <>
-              <span id="topbar-status" className="topbar-status" />
-              <Link className="topbar-profile" href="/mine" aria-label="个人设置"><AppIcon name="profile" /></Link>
-            </>}
-          </div>
+          {/* Static sound-wave mark, top right. Decorative only — the same twelve
+              bars appear on every frame of the redesign. */}
+          <img className="topbar-wave" src="/brand/wave-static.svg" alt="" aria-hidden="true" />
         </header>
         <section key={`${user?.id ?? "guest"}:${pathname}`} className="app-content">{children}</section>
         {user && <BottomNav />}

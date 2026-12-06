@@ -1,11 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { apiFetch, formatDate, mediaUrl } from "@/lib/client";
 import type { DiaryEntry } from "@/lib/types";
 import { AppIcon } from "./AppIcon";
+import { VinylArt } from "./VinylArt";
 
 export function RecentDiaries() {
   const [entries, setEntries] = useState<DiaryEntry[] | null>(null);
@@ -32,8 +32,7 @@ export function RecentDiaries() {
             return (
               <li key={entry.id}>
                 <Link href={`/diary/${entry.id}`}>
-                  <span className="studio-recent-cover">{cover ? <Image src={cover} alt="" fill sizes="40px" unoptimized />
-                    : <AppIcon name="diary" />}</span>
+                  <span className="studio-recent-cover"><span className="vinyl-platter"><VinylArt src={cover} alt="" /></span></span>
                   <strong>{entry.title}</strong>
                   <time dateTime={entry.createdAt}>{formatDate(entry.createdAt)}</time>
                 </Link>

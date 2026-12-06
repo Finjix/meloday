@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000" role="img" aria-label="唱片">
+  <defs>
+    <!-- 黑胶表面 · 哑光石墨：45° 线性渐变 -->
+    <linearGradient id="vinylSurface" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#33413D"/>
+      <stop offset="0.43" stop-color="#293532"/>
+      <stop offset="0.75" stop-color="#1C2726"/>
+      <stop offset="1" stop-color="#283432"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 唱片轮缘 -->
+  <circle cx="500" cy="500" r="500" fill="#101b1b"/>
+  <!-- 黑胶表面 · 哑光石墨 -->
+  <circle cx="500" cy="500" r="492.45" fill="url(#vinylSurface)"/>
+  <!-- 压纹 · 外圈细线 -->
+  <circle cx="500" cy="500" r="477.75" fill="none" stroke="#b0c1b7" stroke-opacity="0.2196" stroke-width="2.16"/>
+
+  <!-- 唱片音轨 · 同心沟槽（30 道） -->
+  <g fill="none">
+    <circle cx="500" cy="500" r="460.6" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="453.25" stroke="#9eb6ab" stroke-opacity="0.2902" stroke-width="2.81"/>
+    <circle cx="500" cy="500" r="443.45" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="436.1" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="428.75" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="418.95" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="409.15" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="401.8" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="392" stroke="#9eb6ab" stroke-opacity="0.2902" stroke-width="2.81"/>
+    <circle cx="500" cy="500" r="384.65" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="377.3" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="367.5" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="357.7" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="352.8" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="340.55" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="333.2" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="325.85" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="316.05" stroke="#9eb6ab" stroke-opacity="0.2902" stroke-width="2.81"/>
+    <circle cx="500" cy="500" r="306.25" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="301.35" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="289.1" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="281.75" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="274.4" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="264.6" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="254.8" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="249.9" stroke="#9eb6ab" stroke-opacity="0.2902" stroke-width="2.81"/>
+    <circle cx="500" cy="500" r="237.65" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="230.3" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="222.95" stroke="#b0beb7" stroke-opacity="0.1412" stroke-width="2.16"/>
+    <circle cx="500" cy="500" r="213.15" stroke="#060f10" stroke-opacity="0.4" stroke-width="2.16"/>
+  </g>
+
+  <!-- 中心唱片纸标 -->
+  <circle cx="500" cy="500" r="203.35" fill="#dfded0" stroke="#819083" stroke-opacity="0.6118" stroke-width="2.16"/>
+  <!-- 纸标 · 外印圈 -->
+  <circle cx="500" cy="500" r="178.85" fill="none" stroke="#42705e" stroke-opacity="0.6392" stroke-width="3.03"/>
+  <!-- 纸标 · 内印圈 -->
+  <circle cx="500" cy="500" r="169.05" fill="none" stroke="#698577" stroke-opacity="0.2706" stroke-width="2.16"/>
+
+  <!-- 纸标声纹 -->
+  <g fill="#245848" fill-opacity="0.8706">
+    <rect x="432.89" y="410.15" width="7.79" height="10.83" rx="3.9"/>
+    <rect x="452.34" y="402.58" width="7.79" height="25.97" rx="3.9"/>
+    <rect x="471.85" y="393.94" width="7.79" height="43.27" rx="3.9"/>
+    <rect x="491.4" y="385.26" width="7.79" height="60.61" rx="3.9"/>
+    <rect x="510.85" y="397.17" width="7.79" height="36.8" rx="3.9"/>
+    <rect x="530.35" y="403.66" width="7.79" height="23.81" rx="3.9"/>
+    <rect x="549.8" y="410.15" width="7.79" height="10.83" rx="3.9"/>
+  </g>
+
+  <!-- 纸标刻度 -->
+  <g fill="#466d61" fill-opacity="0.698">
+    <rect x="456.73" y="580.11" width="21.66" height="3.23"/>
+    <rect x="487.01" y="580.11" width="21.66" height="3.23"/>
+    <rect x="517.34" y="580.11" width="21.66" height="3.23"/>
+  </g>
+
+  <!-- 唱片轴心 -->
+  <circle cx="500" cy="500" r="12.99" fill="#182c2a"/>
+</svg>
