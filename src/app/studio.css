@@ -463,16 +463,12 @@
 
 .home-page.home-page--session {
   padding-top: 20px;
-  /* The session view is an app-like layout, not a scrolling page: the reply
-     row, the draft sheet and the composer are all on screen at once and only
-     the draft text scrolls, inside .paper-lines. Letting the page scroll
-     instead pushed draft text under the sticky reply row. */
   display: flex;
   flex-direction: column;
-  height: 100%;
-  overflow: hidden;
 }
-.home-writing { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; flex: 1 1 auto; min-height: 0; margin-top: 0; }
+/* Keep the draft readable when the reply and controls need more room.
+   The page can scroll when the rows exceed the space above the navigation. */
+.home-writing { display: grid; grid-template-rows: auto minmax(min-content, 1fr) auto; gap: 12px; flex: 1 1 auto; min-height: 0; margin-top: 0; }
 .home-writing--enter { animation: rise-in var(--dur-slow) var(--ease-out) both; }
 .home-writing--exit { pointer-events: none; animation: fade-out 180ms ease-in both; }
 @keyframes rise-in {
@@ -493,10 +489,6 @@
   align-items: center;
   gap: 10px;
   margin: 0;
-  /* Nothing scrolls under this row any more (the page no longer scrolls in the
-     session view; only .paper-lines does), so no mask is needed. A flat fill
-     would read as a rectangle against the ambient tint, and blur would be
-     masking a problem that no longer exists. */
   padding: 10px 0 12px;
   border: 0;
   background: transparent;
@@ -609,8 +601,6 @@
     var(--paper);
   box-shadow: var(--shadow-2);
 }
-.home-page--session .paper-card { min-height: 0; }
-
 .paper-meta {
   display: flex;
   flex-wrap: wrap;
@@ -627,14 +617,12 @@
 .paper-meta svg { width: 17px; height: 17px; }
 .paper-meta time { color: var(--muted); font-weight: 500; }
 
-.paper-lines { flex: 1 1 auto; min-height: 0; margin-top: 16px; overflow-y: auto; padding-right: 8px; }
+.paper-lines { flex: 1 1 auto; min-height: 4em; margin-top: 16px; overflow-y: auto; padding-right: 8px; font-size: 17px; line-height: 2; }
 .paper-lines p {
   max-width: 68ch;
   margin: 0;
   color: var(--ink);
   font-family: var(--font-display);
-  font-size: 17px;
-  line-height: 2;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -685,15 +673,13 @@
 }
 
 .composer {
-  position: sticky;
-  bottom: 0;
+  position: relative;
   z-index: 3;
   display: flex;
   align-items: flex-end;
   gap: 8px;
   padding: 10px 0 max(10px, env(safe-area-inset-bottom));
   border-top: 0;
-  background: var(--cream);
   transform: translateY(calc(-1 * var(--keyboard-offset, 0px)));
   transition: transform 220ms var(--ease-out);
   will-change: transform;
@@ -947,12 +933,12 @@ textarea::placeholder { color: var(--muted-soft); }
   inset: 0 0 10px 0;
   display: flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: min(2px, 1%);
   pointer-events: none;
 }
 .audio-spectrum i {
   flex: 1 1 0;
-  min-width: 2px;
+  min-width: 0;
   height: 100%;
   border-radius: 2px 2px 0 0;
   background: linear-gradient(180deg, var(--accent), rgba(169, 192, 173, 0.55));
@@ -969,11 +955,21 @@ textarea::placeholder { color: var(--muted-soft); }
 .diary-playlist .custom-audio-player { margin-block: 12px; }
 
 /* Player shell: optional vinyl sits beside the controls */
-.audio-player { display: grid; gap: 12px; align-items: center; }
+.audio-player { display: grid; gap: 12px; align-items: center; container: audio-player / inline-size; }
 .audio-player--with-vinyl { grid-template-columns: auto minmax(0, 1fr); }
 .audio-player--with-vinyl .custom-audio-player { min-width: 0; }
 
 .vinyl-disc--small { width: 62px; height: 62px; }
+@container audio-player (max-width: 290px) {
+  .audio-player .vinyl-disc--small { width: min(62px, 22cqi); height: auto; aspect-ratio: 1; }
+  .custom-audio-player {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "play time" "wave wave";
+    gap: 0 6px;
+    padding: 8px 9px;
+  }
+  .custom-audio-time { text-align: right; white-space: normal; }
+}
 .vinyl-art {
   position: absolute;
   inset: 30%;
@@ -2210,7 +2206,6 @@ textarea::placeholder { color: var(--muted-soft); }
   .composer-tool-button,
   .composer-send-button { gap: 3px; padding-inline: 6px; }
   .composer-send-button { min-width: 62px; }
-  .custom-audio-player { gap: 9px; padding-inline: 8px 11px; }
 }
 
 /* Touch targets */
