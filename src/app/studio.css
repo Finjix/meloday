@@ -1391,11 +1391,27 @@ textarea::placeholder { color: var(--muted-soft); }
 .diary-edit-form input:focus,
 .diary-feedback-label input:focus {
   border-color: var(--brand-soft);
-  background: #fff;
+  background-color: #fff;
   box-shadow: var(--field-depth), 0 0 0 4px rgba(53, 94, 76, 0.1);
 }
 .diary-edit-form textarea { resize: vertical; line-height: 1.75; }
+.diary-filter-panel select,
+.diary-month-select select {
+  appearance: none;
+  padding-inline-end: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%2320332b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 12px center;
+  background-repeat: no-repeat;
+}
 .diary-month-select select { min-width: 118px; }
+@media (forced-colors: active) {
+  .diary-filter-panel select,
+  .diary-month-select select {
+    appearance: auto;
+    padding-inline-end: 12px;
+    background-image: none;
+  }
+}
 
 .diary-calendar {
   margin-top: 15px;
