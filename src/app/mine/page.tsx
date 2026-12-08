@@ -2,5 +2,5 @@ import { AppShell } from "@/components/AppShell";
 import { MineView } from "@/components/MineView";
 
 export default function MinePage() {
-  return <AppShell title="我的"><MineView /></AppShell>;
+  return <AppShell page="/mine"><MineView /></AppShell>;
 }

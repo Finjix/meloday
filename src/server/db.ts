@@ -231,6 +231,13 @@ const migrations: Array<{ version: number; sql: string }> = [
       ALTER TABLE users ADD COLUMN recovery_expires_at TEXT;
     `,
   },
+  {
+    version: 10,
+    sql: `
+      ALTER TABLE generation_jobs ADD COLUMN title_options_json TEXT;
+      ALTER TABLE active_sessions ADD COLUMN body_revision INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 function openNodeDatabase(): AppDatabase {

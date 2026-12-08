@@ -39,6 +39,7 @@ export type AgentState = {
 export type AgentStatePatch = Omit<Partial<AgentState>, "musicDirection"> & { musicDirection?: Partial<MusicDirection> };
 
 export type DiaryDraft = {
+  bodyRevision?: number;
   stableText: string;
   recentText: string;
   userTurnCount: number;
@@ -55,9 +56,8 @@ export type ChatMessage = {
 
 export type AgentReply = {
   replyParts: string[];
+  diaryParagraph?: string;
   statePatch: AgentStatePatch;
-  shouldGenerate: boolean;
-  generationReason: string | null;
 };
 
 export type SessionSnapshot = {
@@ -71,6 +71,8 @@ export type SessionSnapshot = {
   messages: ChatMessage[];
   photoAssetId: string | null;
 };
+
+export type SavedDraft = Pick<SessionSnapshot, "id" | "draft" | "lastActivityAt">;
 
 export type GenerationStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type GenerationStage = "finalizing" | "music" | "cover" | "complete";
@@ -87,6 +89,7 @@ export type DiaryCard = {
 };
 
 export type GenerationJob = DiaryCard & {
+  titleOptions?: string[];
   id: string;
   sessionId: string;
   parentGenerationId: string | null;
@@ -175,5 +178,5 @@ export function mergeAgentState(current: AgentState, patch: AgentStatePatch): Ag
 }
 
 export function draftText(draft: DiaryDraft): string {
-  return [draft.stableText, draft.recentText].filter(Boolean).join("\n\n").trim();
+  return [draft.stableText, draft.recentText].filter(Boolean).join("\n\n");
 }

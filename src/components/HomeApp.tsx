@@ -1,19 +1,23 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { ApiClientError, apiFetch, formatDate, formatTime, mediaUrl } from "@/lib/client";
 import { readDraftPhoto, readWritingDraft, rememberSession, selectedSession, writeDraftPhoto, writeWritingDraft, type WritingDraft } from "@/lib/home-drafts";
 import { validateImageFile } from "@/lib/image-file";
-import { draftText, type GenerationJob, type SessionSnapshot, type User } from "@/lib/types";
+import { useDraftBody } from "@/lib/use-draft-body";
+import { MAX_DIARY_BODY_LENGTH, draftText, type GenerationJob, type SavedDraft, type SessionSnapshot, type User } from "@/lib/types";
 import { useAuth } from "./AuthContext";
 import { AnimatedAgentMessage } from "./AnimatedAgentMessage";
 import { AppIcon } from "./AppIcon";
 import { GenerationCard } from "./GenerationCard";
 import { changeGeneration, generationLabel, generationPending } from "./GenerationTasks";
 import { RecentDiaries } from "./RecentDiaries";
+
+type SentTurn = { snapshot: SessionSnapshot; job: GenerationJob | null; generationError: string | null };
+const pendingTurns = new Map<string, Promise<SentTurn>>();
 
 function currentGreeting(): string {
   const hour = new Date().getHours();
@@ -77,6 +81,29 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
   const photoInputRef = useRef<HTMLInputElement>(null);
   const quickPhotoRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const applySavedBody = useCallback((saved: SavedDraft) => {
+    setSession(current => current?.id === saved.id && current.lastActivityAt <= saved.lastActivityAt ? { ...current, ...saved } : current);
+  }, []);
+  const applyReply = useCallback((reply: SessionSnapshot) => {
+    setSession(current => {
+      if (current?.id === reply.id && (current.draft.bodyRevision ?? 0) > (reply.draft.bodyRevision ?? 0)) {
+        return { ...reply, draft: current.draft, lastActivityAt: current.lastActivityAt };
+      }
+      return reply;
+    });
+  }, []);
+  const editor = useDraftBody(user.id, session, applySavedBody);
+  const [polish, setPolish] = useState(() => {
+    try { return localStorage.getItem(`meloday:polish:${user.id}`) !== "off"; } catch { return true; }
+  });
+  const polishMenu = <details className="writing-options"><summary>写作选项</summary>
+    <label><input type="checkbox" checked={polish} onChange={event => {
+      const enabled = event.target.checked;
+      setPolish(enabled);
+      try { localStorage.setItem(`meloday:polish:${user.id}`, enabled ? "on" : "off"); } catch { /* This visit still uses the selection. */ }
+    }} /> AI 润色</label></details>;
   const input = composer.text;
   const generating = generationPending(job);
   const busy = creating || sending || saving || changingJob || uploadingPhoto;
@@ -92,6 +119,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
       try {
         const pinned = requestedId || selectedSession(user.id);
         const endpoint = pinned ? `/api/sessions/${encodeURIComponent(pinned)}` : "/api/sessions";
+        const pending = pinned ? pendingTurns.get(pinned) : undefined;
         let snapshot = await apiFetch<SessionSnapshot | null>(endpoint, { signal: controller.signal });
         if (!requestedId && pinned && snapshot?.status !== "active" && snapshot?.status !== "generating") {
           snapshot = await apiFetch<SessionSnapshot | null>("/api/sessions", { signal: controller.signal });
@@ -118,6 +146,17 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
             writeWritingDraft(user.id, active.id, draft);
           }
           setComposer(draft);
+          if (pending && active.id === pinned) {
+            setSending(true);
+            void pending.then(result => {
+              if (controller.signal.aborted) return;
+              applyReply(result.snapshot);
+              setComposer({ text: "" });
+              if (result.job) setJob(result.job);
+            }).catch(err => {
+              if (!controller.signal.aborted) setAgentReplyError(err instanceof Error ? err.message : "发送失败，可以重试。");
+            }).finally(() => { if (!controller.signal.aborted) setSending(false); });
+          }
         }
       } catch (err) {
         if (!controller.signal.aborted) setLoadError(err instanceof Error ? err.message : "暂时无法打开草稿。");
@@ -127,7 +166,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
     };
     void load();
     return () => controller.abort();
-  }, [requestedId, user.id, loadAttempt]);
+  }, [requestedId, user.id, loadAttempt, applyReply]);
 
   useEffect(() => {
     if (!pendingPhoto) { setPreviewUrl(""); return; }
@@ -295,9 +334,10 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
         !window.confirm("开启新日记？当前日记尚未保存到日记本。")) return;
     setCreating(true); setNotice("");
     try {
+      await editor.save();
       const next = await apiFetch<SessionSnapshot>("/api/sessions", { method: "POST", body: JSON.stringify({}) });
       openSession(next);
-      if (requestedId) router.replace(`/?session=${next.id}`);
+      if (mounted.current && requestedId) router.replace(`/?session=${next.id}`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "暂时无法开始新的日记。");
     } finally { setCreating(false); }
@@ -309,7 +349,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
     try {
       const result = await apiFetch<{ session: SessionSnapshot; job: GenerationJob }>("/api/quick-music", { method: "POST", body: JSON.stringify({ preset }) });
       openSession(result.session); setJob(result.job);
-      if (requestedId) router.replace(`/?session=${result.session.id}`);
+      if (mounted.current && requestedId) router.replace(`/?session=${result.session.id}`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "暂时无法开始生成音乐。");
     } finally { setCreating(false); }
@@ -318,6 +358,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
   const startGeneration = async (sessionId: string) => {
     setChangingJob(true); setNotice(""); setSaveError(""); setPollError(""); setGenerationCardOpen(false);
     try {
+      await editor.save();
       const next = await apiFetch<GenerationJob>(`/api/sessions/${sessionId}/generate`, { method: "POST", body: JSON.stringify({}) });
       setJob(next);
     } catch (err) {
@@ -326,11 +367,11 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
   };
 
   const startFromLine = async (mode: "generate" | "chat") => {
-    const seed = quickLine.trim();
-    if (!seed || busy) return;
+    const seed = quickLine;
+    if (!seed.trim() || busy) return;
     setCreating(true); setNotice("");
     try {
-      const next = await apiFetch<SessionSnapshot>("/api/sessions", { method: "POST", body: JSON.stringify({ seed }) });
+      const next = await apiFetch<SessionSnapshot>("/api/sessions", { method: "POST", body: JSON.stringify({ seed, polish }) });
       openSession(next);
       setQuickLine("");
       if (readWritingDraft(user.id, null).text === quickLine) writeWritingDraft(user.id, null, { text: "" });
@@ -340,37 +381,41 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
         if (!await submitPhoto(next.id, pendingPhoto)) return;
       }
       if (mode === "generate") await startGeneration(next.id);
-      if (requestedId) router.replace(`/?session=${next.id}`);
+      if (mounted.current && requestedId) router.replace(`/?session=${next.id}`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "暂时无法开始记录。");
     } finally { setCreating(false); }
   };
 
   const sendMessage = async () => {
-    const content = input.trim();
-    if (!content || !session || editingDisabled || pendingPhoto) return;
+    const content = input;
+    if (!content.trim() || !session || pendingTurns.has(session.id) || editingDisabled || pendingPhoto) return;
     const clientMessageId = composer.clientMessageId ?? crypto.randomUUID();
     const outgoing = { text: input, clientMessageId };
     setSending(true); setNotice(""); setAgentReplyError(""); setComposer(outgoing);
     setTextStorageFailed(!writeWritingDraft(user.id, session.id, outgoing));
     try {
-      const result = await apiFetch<{ snapshot: SessionSnapshot; job: GenerationJob | null; generationError: string | null }>(
-        `/api/sessions/${session.id}/messages`, { method: "POST", body: JSON.stringify({ content, clientMessageId }) }
-      );
-      setSession(result.snapshot);
+      const request = (async () => {
+        await editor.save();
+        return apiFetch<SentTurn>(`/api/sessions/${session.id}/messages`, { method: "POST", body: JSON.stringify({ content, clientMessageId, polish }) });
+      })();
+      pendingTurns.set(session.id, request);
+      const result = await request;
+      applyReply(result.snapshot);
       setComposer({ text: "" });
       if (readWritingDraft(user.id, session.id).clientMessageId === clientMessageId) writeWritingDraft(user.id, session.id, { text: "" });
       if (result.job) { setJob(result.job); setPollError(""); }
       if (result.generationError) setNotice(result.generationError);
     } catch (err) {
       setAgentReplyError(err instanceof Error ? err.message : "消息未能发出，可以编辑后再试。");
-    } finally { setSending(false); }
+    } finally { pendingTurns.delete(session.id); setSending(false); }
   };
 
   const updateGeneration = async (action: "retry" | "cancel") => {
     if (!job || busy) return;
     setChangingJob(true); setNotice(""); setPollError("");
     try {
+      if (action === "retry") await editor.save();
       const next = await changeGeneration(job.id, action);
       setJob(next);
       setSession((current) => current ? { ...current, status: generationPending(next) ? "generating" : "active" } : null);
@@ -379,17 +424,18 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
     } finally { setChangingJob(false); }
   };
 
-  const saveJob = async () => {
+  const saveJob = async (title: string) => {
     if (job?.status !== "succeeded" || saving) return;
-    if ((input.trim() || pendingPhoto) && !window.confirm("这篇草稿还有未提交的内容。仅保存已生成的成品，并结束这篇草稿？")) return;
+    if ((input.trim() || pendingPhoto || editor.body !== job.body) && !window.confirm("草稿还有改动。保存生成时的正文和音乐，并结束这篇草稿？")) return;
     setSaving(true); setSaveError("");
     try {
-      await apiFetch<{ id: string }>(`/api/generations/${job.id}/save`, { method: "POST" });
+      await editor.save();
+      await apiFetch<{ id: string }>(`/api/generations/${job.id}/save`, { method: "POST", body: JSON.stringify({ title }) });
       writeWritingDraft(user.id, job.sessionId, { text: "" });
       if (pendingPhoto) await persistPhoto(job.sessionId, null);
       rememberSession(user.id, null);
       await refresh();
-      router.push("/diary");
+      if (mounted.current) router.push("/diary");
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "保存失败，请稍后再试。");
     } finally { setSaving(false); }
@@ -401,7 +447,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
 
   const latestAgentMessage = session ? [...session.messages].reverse().find((message) => message.role === "agent") : undefined;
   const generationReady = job?.status === "succeeded";
-  const sessionText = session ? draftText(session.draft) : "";
+  const sessionText = editor.body;
   const today = new Date();
   const noticeView = (notice || storageWarning) && <div className="notice home-notice" role="status">{[notice, storageWarning].filter(Boolean).join(" ")}</div>;
   const pageStyle = { "--keyboard-offset": `${keyboardOffset}px` } as CSSProperties;
@@ -439,6 +485,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
         </div>
         <section className="quick-entry-panel" aria-labelledby="quick-entry-title">
           <h2 id="quick-entry-title">随手记</h2>
+          {polishMenu}
           <textarea aria-label="日记片段" value={quickLine} maxLength={5000} rows={3} disabled={busy || Boolean(listening)} onChange={(event) => rememberText(event.target.value, "quick")} placeholder="今天有什么值得留住的瞬间？" />
           {photoPreview}
           <div className="studio-entry-actions">
@@ -488,8 +535,16 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
           </div>
         </section>
         <section className="paper-card">
-          <div className="paper-meta"><span><AppIcon name="diary" />日记草稿</span><time dateTime={session.createdAt}>{formatDate(session.createdAt)} · {formatTime(session.createdAt)}</time></div>
-          <div className="paper-lines"><p className={!sessionText ? "paper-placeholder" : ""}>{sessionText || "从一句话开始，写下你想留住的片段。"}</p></div>
+          <div className="paper-meta"><span><AppIcon name="diary" />日记草稿</span>{polishMenu}<time dateTime={session.createdAt}>{formatDate(session.createdAt)} · {formatTime(session.createdAt)}</time></div>
+          <textarea className="paper-lines" aria-label="日记正文" placeholder="从一句话开始，写下你想留住的片段。" value={sessionText}
+            maxLength={MAX_DIARY_BODY_LENGTH} readOnly={creating || changingJob || saving || generating || session.status !== "active"} onChange={event => editor.change(event.target.value)}
+            onBlur={() => { if (!editor.error) void editor.save()?.catch(() => {}); }} />
+          {editor.error && <div className="draft-save-error" role="alert">{editor.error}
+            {editor.conflict === null ? <button type="button" onClick={() => void editor.save()?.catch(() => {})}>重新保存</button> :
+              <><p>服务器上的正文</p><pre>{editor.conflict || "（空白）"}</pre>
+                <button type="button" onClick={() => editor.resolve(sessionText)}>保留我的编辑</button>
+                <button type="button" onClick={() => editor.resolve(editor.conflict!)}>采用服务器正文</button></>}
+          </div>}
           {session.photoAssetId && <div className="paper-photo"><Image src={mediaUrl(session.photoAssetId)!} alt="今天的照片" width={180} height={135} unoptimized /><button type="button" disabled={editingDisabled} onClick={() => void removeSessionPhoto()} aria-label="移除照片"><AppIcon name="close" /></button></div>}
           {photoPreview}
         </section>
@@ -523,7 +578,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
               </div>
             </div>
           </form>
-          {!generating && <button type="button" className="button button-primary composer-generation" disabled={editingDisabled || !sessionText || Boolean(input.trim()) || Boolean(pendingPhoto)} onClick={() => void startGeneration(session.id)}>
+          {!generating && <button type="button" className="button button-primary composer-generation" disabled={editingDisabled || !sessionText.trim() || Boolean(input.trim()) || Boolean(pendingPhoto)} onClick={() => void startGeneration(session.id)}>
             <AppIcon name="music" />{input.trim() ? "先发送文字，再生成音乐" : pendingPhoto ? "先上传照片，再生成音乐" : "结束交流并生成音乐"}
           </button>}
         </div>

@@ -1,12 +1,11 @@
 import { HttpError } from "./errors";
 import { expiresAtIso } from "./config";
 import { createActiveSession, deleteActiveSession, getActiveSession, getGenerationJob, getSessionMessages, addSessionMessage, markExpiredSessions, setActiveSessionStatus, touchActiveSession } from "./repositories";
-import { DEFAULT_AGENT_STATE, EMPTY_DIARY_DRAFT, draftText, mergeAgentState, type AgentState, type DiaryDraft, type MusicDirection, type SessionSnapshot, type GenerationJob } from "@/lib/types";
-import { declinesGeneration, explicitlyRequestsGeneration, generateAgentTurn, needsImmediateSupport } from "./providers";
+import { DEFAULT_AGENT_STATE, EMPTY_DIARY_DRAFT, MAX_DIARY_BODY_LENGTH, draftText, mergeAgentState, type AgentState, type DiaryDraft, type MusicDirection, type SessionSnapshot, type SavedDraft, type GenerationJob } from "@/lib/types";
+import { generateAgentTurn } from "./providers";
 import { enforceRateLimit } from "./rate-limit";
 
 import { getDb } from "./db";
-import { queueSessionGeneration } from "./generation";
 
 const runtime = globalThis as typeof globalThis & { __melodayPendingMessages?: Set<string> };
 const pendingMessages = runtime.__melodayPendingMessages ??= new Set<string>();
@@ -22,14 +21,10 @@ export function newSession(userId: string): SessionSnapshot {
   return getSessionSnapshot(id, userId)!;
 }
 
-export function newSeededSession(userId: string, content: string): SessionSnapshot {
-  const text = content.trim();
-  if (!text || text.length > 5000) throw new HttpError(400, "INVALID_SEED", "请写下 1 到 5000 字的今日片段。");
+export async function newSeededSession(userId: string, content: string, userName = "", polish = true): Promise<SessionSnapshot> {
+  if (!content.trim() || content.length > 5000) throw new HttpError(400, "INVALID_SEED", "请写下 1 到 5000 字的今日片段。");
   const session = newSession(userId);
-  addSessionMessage(session.id, "user", text);
-  addSessionMessage(session.id, "agent", "我记下了。如果还想多说一点，我会继续听；也可以直接把这一刻写成音乐日记。");
-  touchActiveSession(session.id, { state: DEFAULT_AGENT_STATE, draft: { ...EMPTY_DIARY_DRAFT, recentText: text, userTurnCount: 1 }, expiresAt: expiresAtIso() });
-  return getSessionSnapshot(session.id, userId)!;
+  return (await receiveMessage(session.id, userId, userName, content, undefined, polish)).snapshot;
 }
 
 export type QuickMusicPreset = "relax" | "move";
@@ -87,12 +82,36 @@ export function getSessionSnapshot(id: string, userId: string): SessionSnapshot 
   };
 }
 
-function assertActive(id: string, userId: string): SessionSnapshot {
-  assertSessionIdle(id);
-  const snapshot = getSessionSnapshot(id, userId);
-  if (!snapshot) throw new HttpError(404, "SESSION_NOT_FOUND", "这段临时日记已经结束了。");
-  if (snapshot.status !== "active") throw new HttpError(409, "SESSION_NOT_ACTIVE", "当前日记不在可继续编辑状态。");
-  return snapshot;
+function activeSession(id: string, userId: string) {
+  markExpiredSessions();
+  const session = getActiveSession(id, userId);
+  if (!session) throw new HttpError(404, "SESSION_NOT_FOUND", "这段临时日记已经结束了。");
+  if (session.status !== "active") throw new HttpError(409, "SESSION_NOT_ACTIVE", "当前日记不在可继续编辑状态。");
+  return session;
+}
+
+export function editSessionBody(id: string, userId: string, base: string, body: string, baseRevision?: number): SavedDraft {
+  return getDb().transaction(() => {
+    const session = activeSession(id, userId);
+    const saved = { id, draft: session.draft, lastActivityAt: session.lastActivityAt };
+    const current = draftText(session.draft);
+    if (body === current) return saved;
+    let appended = "";
+    if (base !== current) {
+      // Only rebase over new chat paragraphs. Any manual edit replaces stableText.
+      const { stableText, recentText, bodyRevision } = session.draft;
+      const prefix = base ? base + "\n" : "";
+      if (baseRevision !== undefined && bodyRevision === baseRevision + 1 && stableText === body) return saved;
+      if (baseRevision === undefined || bodyRevision !== baseRevision || !current.startsWith(prefix)) {
+        throw new HttpError(409, "DRAFT_CONFLICT", "正文已在别处更新，请核对后再保存。");
+      }
+      appended = base === stableText ? recentText : current.slice(prefix.length);
+    }
+    const draft = { ...session.draft, stableText: body, recentText: appended, bodyRevision: (session.draft.bodyRevision ?? 0) + 1 };
+    if (draftText(draft).length > MAX_DIARY_BODY_LENGTH) throw new HttpError(400, "BODY_TOO_LONG", "正文最多可写 30000 字。");
+    const lastActivityAt = touchActiveSession(id, { state: session.state, draft, expiresAt: expiresAtIso() });
+    return { id, draft, lastActivityAt };
+  })();
 }
 
 type MessageResult = {
@@ -103,7 +122,7 @@ type MessageResult = {
   generationError: string | null;
 };
 
-export async function receiveMessage(id: string, userId: string, userName: string, content: string, clientMessageId?: string): Promise<MessageResult> {
+export async function receiveMessage(id: string, userId: string, userName: string, content: string, clientMessageId?: string, polish = true): Promise<MessageResult> {
   const db = getDb();
   if (clientMessageId) {
     const receipt = db.prepare(`
@@ -116,58 +135,37 @@ export async function receiveMessage(id: string, userId: string, userName: strin
       return { snapshot: getSessionSnapshot(id, userId)!, shouldGenerate: Boolean(job), generationReason: null, job, generationError: receipt.generation_error };
     }
   }
-  const before = assertActive(id, userId);
+  assertSessionIdle(id);
+  const before = activeSession(id, userId);
   enforceRateLimit("message", userId, { limit: 40, windowMs: 60 * 60 * 1000 });
   pendingMessages.add(id);
   try {
-    const reply = await generateAgentTurn({ userName, userMessage: content, state: before.state, draft: before.draft, recentMessages: before.messages.slice(-12) });
+    const reply = await generateAgentTurn({ userName, userMessage: content, polish, state: before.state, draft: before.draft, recentMessages: getSessionMessages(id).slice(-12) });
     const state = mergeAgentState(before.state, reply.statePatch);
-    const draft: DiaryDraft = {
-      ...before.draft,
-      userTurnCount: before.draft.userTurnCount + 1,
-      turnsSinceOrganization: 0,
-      recentText: [before.draft.recentText, content.trim()].filter(Boolean).join("\n"),
-    };
-    const explicit = explicitlyRequestsGeneration(content);
-    const requested = !declinesGeneration(content) && !needsImmediateSupport(content) && (explicit || (draft.userTurnCount >= 8 && (reply.shouldGenerate || state.completeness >= 0.8)));
-    const replyText = reply.replyParts.join("\n");
-    const recordTurn = (job: GenerationJob | null, generationError: string | null) => {
+    db.transaction(() => {
+      // The author can edit the paper while the model is answering.
+      const current = activeSession(id, userId);
+      const draft: DiaryDraft = {
+        ...current.draft,
+        userTurnCount: current.draft.userTurnCount + 1,
+        turnsSinceOrganization: 0,
+        recentText: [current.draft.recentText, (polish && reply.diaryParagraph) || content].filter(Boolean).join("\n"),
+      };
+      if (draftText(draft).length > MAX_DIARY_BODY_LENGTH) throw new HttpError(400, "BODY_TOO_LONG", "正文最多可写 30000 字，请缩短后再发送。");
       const message = addSessionMessage(id, "user", content);
-      db.prepare("UPDATE session_messages SET client_id = ?, requested_job_id = ?, generation_error = ? WHERE id = ?")
-        .run(clientMessageId ?? null, job?.id ?? null, generationError, message.id);
-      // The application owns statements about work starting. A model reply alone never enqueues work.
-      let text = replyText;
-      if (job) text = "已经记下你的故事，音乐日记已加入生成队列。";
-      else if (generationError) text = "已经记下你的故事。可以稍后点“结束交流并生成”继续。";
-      else if (reply.shouldGenerate || /(?:正在|现在|开始|马上|这就|已经|接下来(?:会)?|我(?:会|来))[^，,。！？\n]{0,28}(?:生成|制作|创作|谱写|写成|整理成)/u.test(replyText)) {
-        text = "我记下了。你还想补充什么细节？";
-      }
-      addSessionMessage(id, "agent", text);
+      db.prepare("UPDATE session_messages SET client_id = ? WHERE id = ?").run(clientMessageId ?? null, message.id);
+      addSessionMessage(id, "agent", reply.replyParts.join("\n"));
       touchActiveSession(id, { state, draft, expiresAt: expiresAtIso() });
-    };
-
-    let job: GenerationJob | null = null;
-    let generationError: string | null = null;
-    if (requested) {
-      try {
-        job = await queueSessionGeneration({ sessionId: id, userId, musicDirection: state.musicDirection }, queued => recordTurn(queued, null));
-      } catch (error) {
-        generationError = error instanceof HttpError ? error.message : "任务暂时无法启动，请稍后再试。";
-      }
-    }
-    if (!job) db.transaction(() => recordTurn(null, generationError))();
-    return {
-      snapshot: getSessionSnapshot(id, userId)!, shouldGenerate: Boolean(job),
-      generationReason: job ? (explicit ? "用户主动要求生成" : reply.generationReason ?? "日记信息已经收集完成") : null,
-      job, generationError,
-    };
+    })();
+    return { snapshot: getSessionSnapshot(id, userId)!, shouldGenerate: false, generationReason: null, job: null, generationError: null };
   } finally {
     pendingMessages.delete(id);
   }
 }
 
 export function endSession(id: string, userId: string): void {
-  assertActive(id, userId);
+  assertSessionIdle(id);
+  activeSession(id, userId);
   setActiveSessionStatus(id, "abandoned");
   deleteActiveSession(id);
 }
@@ -178,6 +176,7 @@ export function markSessionActive(id: string, userId: string): void {
 }
 
 export function sessionBody(id: string, userId: string): { text: string; state: AgentState } {
-  const snapshot = assertActive(id, userId);
+  assertSessionIdle(id);
+  const snapshot = activeSession(id, userId);
   return { text: draftText(snapshot.draft), state: snapshot.state };
 }

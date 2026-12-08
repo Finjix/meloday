@@ -17,32 +17,40 @@
     "cf:dev": "wrangler dev --local"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "^0.85.1",
-    "@earendil-works/pi-coding-agent": "^0.85.1",
-    "better-sqlite3": "^13.0.3",
-    "next": "^16.3.5",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
-    "zod": "^4.1.12"
+    "@earendil-works/pi-ai": "^1.8.0",
+    "@earendil-works/pi-coding-agent": "^1.8.0",
+    "better-sqlite3": "^13.2.0",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.70.2",
-    "@cloudflare/workers-types": "^5.20261128.1",
-    "@eslint/js": "^9.39.1",
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/node": "^24.10.1",
-    "@types/react": "^19.2.2",
-    "@types/react-dom": "^19.2.2",
-    "@vitejs/plugin-react": "^6.3.0",
-    "@vitejs/plugin-rsc": "^0.5.39",
-    "eslint": "^9.39.1",
-    "eslint-config-next": "^16.3.5",
+    "@cloudflare/vite-plugin": "^1.72.1",
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "@eslint/js": "^9.39.5",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-rsc": "^0.5.41",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.1",
     "react-server-dom-webpack": "^19.3.1",
-    "tsx": "^4.20.6",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.46.3",
-    "vinext": "^1.4.7",
-    "vite": "^8.4.0",
-    "wrangler": "^4.169.0"
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vinext": "^1.4.8",
+    "vite": "^8.4.1",
+    "wrangler": "^4.171.1"
+  },
+  "overrides": {
+    "@earendil-works/pi-coding-agent": {
+      "minimatch@11.0.9": "11.0.11"
+    },
+    "satori": {
+      "fflate@0.7.3": "0.7.5"
+    }
   }
 }

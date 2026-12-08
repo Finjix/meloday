@@ -111,8 +111,7 @@ test("agent JSON, intent, state merge and provider decoders", async () => {
     draft: types.EMPTY_DIARY_DRAFT,
     recentMessages: [],
   });
-  assert.equal(reply.shouldGenerate, true);
-  assert.equal(reply.generationReason, "用户主动要求生成");
+  assert.match(reply.replyParts[0], /点“结束交流并生成音乐”/);
   assert.ok(reply.replyParts.length <= 3);
 
   const naturalRegenerationReply = await providers.generateAgentTurn({
@@ -122,7 +121,7 @@ test("agent JSON, intent, state merge and provider decoders", async () => {
     draft: types.EMPTY_DIARY_DRAFT,
     recentMessages: [],
   });
-  assert.equal(naturalRegenerationReply.shouldGenerate, true);
+  assert.match(naturalRegenerationReply.replyParts[0], /点“结束交流并生成音乐”/);
 
   const identityReply = await providers.generateAgentTurn({
     userName: "Alice",
@@ -145,7 +144,8 @@ test("agent JSON, intent, state merge and provider decoders", async () => {
   assert.equal(types.draftText({ stableText: "前文", recentText: "最近", userTurnCount: 2, turnsSinceOrganization: 1 }), "前文\n\n最近");
 
   const card = await providers.finalizeDiary({ draftText: "今天去了公园。", state: types.DEFAULT_AGENT_STATE });
-  assert.equal(card.title, "今天，慢慢记下来的光");
+  assert.equal(new Set(card.titleOptions).size, 3);
+  assert.equal(card.title, card.titleOptions[0]);
 
   assert.deepEqual(providers.decodeHexAudio("ff00"), Buffer.from([0xff, 0x00]));
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
@@ -465,15 +465,18 @@ test("concurrent messages and generation cannot overwrite the same diary draft",
   await loadRuntime(); repositories.resetSchemaForTests();
   const sessions = await import("../src/server/session-service");
   const user = repositories.createUser({ username: "parallel", displayName: "Parallel", passwordHash: "test" });
-  const session = sessions.newSeededSession(user.id, "A quiet morning");
+  const session = await sessions.newSeededSession(user.id, "A quiet morning");
   const reply = sessions.receiveMessage(session.id, user.id, "Parallel", "I went for a walk");
   const concurrentReply = sessions.receiveMessage(session.id, user.id, "Parallel", "another message");
   assert.throws(() => generation.beginGeneration(session.id, user.id), (error) => assertHttpError(error, "MESSAGE_IN_PROGRESS"));
+  sessions.editSessionBody(session.id, user.id, "A quiet morning", "A rainy morning");
   assert.throws(() => sessions.endSession(session.id, user.id), (error) => assertHttpError(error, "MESSAGE_IN_PROGRESS"));
   await assert.rejects(() => concurrentReply, (error) => assertHttpError(error, "MESSAGE_IN_PROGRESS"));
   const result = await reply;
   assert.equal(result.snapshot.draft.userTurnCount, 2);
-  assert.equal(result.snapshot.draft.recentText, "A quiet morning\nI went for a walk");
+  assert.equal(types.draftText(result.snapshot.draft), "A rainy morning\n\nI went for a walk");
+  const merged = sessions.editSessionBody(session.id, user.id, "A rainy morning", "A sunny morning", 1);
+  assert.equal(types.draftText(merged.draft), "A sunny morning\n\nI went for a walk");
 });
 
 test("cleanup leaves a newly written upload alive until it can be attached", async () => {

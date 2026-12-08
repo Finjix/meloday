@@ -19,6 +19,7 @@ type ActiveSessionRow = {
   user_id: string;
   status: SessionStatus;
   state_json: string;
+  body_revision: number;
   stable_text: string;
   recent_text: string;
   user_turn_count: number;
@@ -37,6 +38,7 @@ type GenerationRow = {
   status: GenerationStatus;
   cancelled_at: string | null;
   stage_attempts: number;
+  title_options_json: string | null;
   stage: GenerationStage;
   feedback: string | null;
   title: string;
@@ -190,6 +192,7 @@ export function mapSession(row: ActiveSessionRow): { id: string; userId: string;
     status: row.status,
     state: parseJson(row.state_json, DEFAULT_AGENT_STATE),
     draft: {
+      bodyRevision: row.body_revision,
       stableText: row.stable_text,
       recentText: row.recent_text,
       userTurnCount: row.user_turn_count,
@@ -213,11 +216,12 @@ export function getLatestActiveSession(userId: string): ReturnType<typeof mapSes
   return row ? mapSession(row) : null;
 }
 
-export function touchActiveSession(id: string, input: { state: AgentState; draft: DiaryDraft; status?: SessionStatus; expiresAt: string }): void {
+export function touchActiveSession(id: string, input: { state: AgentState; draft: DiaryDraft; status?: SessionStatus; expiresAt: string }): string {
   const now = new Date().toISOString();
   getDb().prepare(
-    "UPDATE active_sessions SET state_json = ?, stable_text = ?, recent_text = ?, user_turn_count = ?, turns_since_organization = ?, status = COALESCE(?, status), last_activity_at = ?, expires_at = ? WHERE id = ?",
-  ).run(JSON.stringify(input.state), input.draft.stableText, input.draft.recentText, input.draft.userTurnCount, input.draft.turnsSinceOrganization, input.status ?? null, now, input.expiresAt, id);
+    "UPDATE active_sessions SET state_json = ?, body_revision = ?, stable_text = ?, recent_text = ?, user_turn_count = ?, turns_since_organization = ?, status = COALESCE(?, status), last_activity_at = ?, expires_at = ? WHERE id = ?",
+  ).run(JSON.stringify(input.state), input.draft.bodyRevision ?? 0, input.draft.stableText, input.draft.recentText, input.draft.userTurnCount, input.draft.turnsSinceOrganization, input.status ?? null, now, input.expiresAt, id);
+  return now;
 }
 
 export function setSessionPhoto(id: string, userId: string, assetId: string | null): boolean {
@@ -306,6 +310,7 @@ export function mapGeneration(row: GenerationRow): GenerationJob {
     stage: row.stage,
     feedback: row.feedback,
     title: row.title,
+    titleOptions: parseJson<string[]>(row.title_options_json, row.title ? [row.title] : []),
     summary: row.summary,
     body: row.body,
     musicDirection: parseJson(row.music_direction_json, DEFAULT_AGENT_STATE.musicDirection),
@@ -350,8 +355,8 @@ export function updateGenerationStage(id: string, stage: GenerationStage): void 
   getDb().prepare("UPDATE generation_jobs SET stage = ?, updated_at = ? WHERE id = ?").run(stage, new Date().toISOString(), id);
 }
 
-export function updateGenerationContent(id: string, input: { title: string; summary: string; body: string; musicDirection: MusicDirection }): void {
-  getDb().prepare("UPDATE generation_jobs SET title = ?, summary = ?, body = ?, music_direction_json = ?, updated_at = ? WHERE id = ?").run(input.title, input.summary, input.body, JSON.stringify(input.musicDirection), new Date().toISOString(), id);
+export function updateGenerationContent(id: string, input: { title: string; titleOptions?: string[]; summary: string; body: string; musicDirection: MusicDirection }): void {
+  getDb().prepare("UPDATE generation_jobs SET title = ?, title_options_json = ?, summary = ?, body = ?, music_direction_json = ?, updated_at = ? WHERE id = ?").run(input.title, JSON.stringify(input.titleOptions ?? [input.title]), input.summary, input.body, JSON.stringify(input.musicDirection), new Date().toISOString(), id);
 }
 
 export function setGenerationAsset(id: string, kind: "audio" | "cover", assetId: string): void {

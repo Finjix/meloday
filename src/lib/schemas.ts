@@ -1,3 +1,4 @@
+import { MAX_DIARY_BODY_LENGTH } from "./types";
 import { z } from "zod";
 import { HttpError } from "@/server/errors";
 
@@ -23,9 +24,16 @@ export const recoverySchema = credentialsSchema.extend({
 
 export const recoverySetupSchema = z.object({ password });
 
+export const draftEditSchema = z.object({
+  base: z.string(),
+  baseRevision: z.number().int().nonnegative().optional(),
+  body: z.string().max(MAX_DIARY_BODY_LENGTH, "正文最多可写 30000 字。"),
+});
+
 export const messageSchema = z.object({
+  polish: z.boolean().default(true),
   clientMessageId: z.uuid("消息标识无效，请重新发送。").optional(),
-  content: z.string().trim().min(1, "请先写下一点今天的故事。").max(5000, "这次内容有些长，可以分几次告诉我。"),
+  content: z.string().max(5000, "这次内容有些长，可以分几次告诉我。").refine(text => Boolean(text.trim()), "请先写下一点今天的故事。"),
 });
 
 export const regenerateSchema = z.object({

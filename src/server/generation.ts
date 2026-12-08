@@ -77,9 +77,10 @@ export function retryGeneration(id: string, userId: string) {
   if (latest?.id !== job.id) throw new HttpError(409, "GENERATION_SUPERSEDED", "请打开最新的任务继续。");
   return queueSessionGeneration({ sessionId: job.sessionId, userId, musicDirection: job.musicDirection, feedback: job.feedback, parentGenerationId: job.id }, next => {
     // Historical failed jobs cleared their audio even if failure occurred at the cover stage.
+    if (job.body && job.body !== draftText(session.draft)) return;
     const stage = job.stage === "cover" && !job.audioAssetId ? "music" : job.stage;
-    getDb().prepare("UPDATE generation_jobs SET stage = ?, title = ?, summary = ?, body = ?, audio_asset_id = ? WHERE id = ?")
-      .run(stage, job.title, job.summary, job.body, job.audioAssetId, next.id);
+    getDb().prepare("UPDATE generation_jobs SET stage = ?, title = ?, title_options_json = ?, summary = ?, body = ?, audio_asset_id = ? WHERE id = ?")
+      .run(stage, job.title, JSON.stringify(job.titleOptions ?? [job.title]), job.summary, job.body, job.audioAssetId, next.id);
   });
 }
 
@@ -171,7 +172,7 @@ export async function runGenerationStage(jobId: string): Promise<boolean> {
   }
 }
 
-export function saveGeneration(generationId: string, userId: string): DiaryEntry {
+export function saveGeneration(generationId: string, userId: string, title?: string): DiaryEntry {
   const job = getGeneration(generationId, userId);
   if (job.status !== "succeeded") throw new HttpError(409, "GENERATION_NOT_READY", "生成完成后才能保存。");
   const existing = getDiaryEntryByGeneration(generationId, userId);
@@ -181,5 +182,5 @@ export function saveGeneration(generationId: string, userId: string): DiaryEntry
   if (!session || session.status !== "active") throw new HttpError(409, "SESSION_NOT_ACTIVE", "请等待当前任务完成，或在日记本中打开已保存的日记。");
   const capacity = getCapacity(userId);
   if (capacity.used >= capacity.limit) throw new HttpError(409, "CAPACITY_REACHED", `日记容量已用满（${capacity.limit} 篇）。扩容入口暂未开放。`);
-  return saveDiaryEntry({ userId, generationId, title: job.title, summary: job.summary, body: job.body, musicDirection: job.musicDirection, audioAssetId: job.audioAssetId, coverAssetId: job.coverAssetId });
+  return saveDiaryEntry({ userId, generationId, title: title ?? job.title, summary: job.summary, body: job.body, musicDirection: job.musicDirection, audioAssetId: job.audioAssetId, coverAssetId: job.coverAssetId });
 }

@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     assertSameOrigin(request);
     const user = requireRequestUser(request);
     const body = requireJsonObject(request.body ? await request.json() : {});
-    return ok(typeof body.seed === "string" ? newSeededSession(user.id, body.seed) : newSession(user.id));
+    return ok(typeof body.seed === "string" ? await newSeededSession(user.id, body.seed, user.agentName, body.polish !== false) : newSession(user.id));
   } catch (error) {
     return apiError(error);
   }

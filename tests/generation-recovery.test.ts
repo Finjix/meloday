@@ -18,7 +18,6 @@ const db = await import("../src/server/db");
 const repo = await import("../src/server/repositories");
 const sessions = await import("../src/server/session-service");
 const generation = await import("../src/server/generation");
-const queue = await import("../src/server/generation-queue");
 const { runDiaryRegenerationStage } = await import("../src/server/diary-regeneration");
 const { generateMusic, parseJsonObject, ProviderError } = await import("../src/server/providers");
 const { upstreamError } = await import("../src/server/tokenhub");
@@ -43,8 +42,8 @@ after(() => {
 function user() {
   return repo.createUser({ username: randomUUID().slice(0, 8), displayName: "日记用户", passwordHash: "test" });
 }
-function unscheduled(userId: string) {
-  const session = sessions.newSeededSession(userId, "今天在公园听到了鸟叫。");
+async function unscheduled(userId: string) {
+  const session = await sessions.newSeededSession(userId, "今天在公园听到了鸟叫。");
   repo.claimActiveSessionForGeneration(session.id, userId);
   return repo.createGenerationJob({ sessionId: session.id, userId, musicDirection: session.state.musicDirection });
 }
@@ -57,52 +56,39 @@ async function waitForCompletion(job: GenerationJob, userId: string) {
   assert.fail("The local test job did not complete");
 }
 
-test("a natural generation request atomically creates one task and survives a repeated message", async () => {
+test("sending stays idempotent and never queues music, even after eight turns or a request in chat", async () => {
   const author = user();
-  const session = sessions.newSeededSession(author.id, "傍晚散步时听到了鸟叫。");
+  const session = await sessions.newSeededSession(author.id, "傍晚散步时听到了鸟叫。");
+  for (let i = 0; i < 7; i++) await sessions.receiveMessage(session.id, author.id, "小音", "走了一段路。");
   const clientId = randomUUID();
-  const content = "已经说完了，现在请根据这些内容生成音乐日记";
-  const result = await sessions.receiveMessage(session.id, author.id, "小音", content, clientId);
-  assert.ok(result.job);
-  assert.match(result.snapshot.messages.at(-1)!.content, /生成队列/);
-  const replay = await sessions.receiveMessage(session.id, author.id, "小音", content, clientId);
-  assert.equal(replay.job?.id, result.job.id);
+  const content = "请根据这些内容生成音乐日记";
+  const turn = () => sessions.receiveMessage(session.id, author.id, "小音", content, clientId);
+  const result = await turn();
+  assert.equal(result.job, null);
+  const replay = await turn();
+  assert.equal(replay.snapshot.draft.userTurnCount, 9);
   assert.equal(replay.snapshot.messages.filter(m => m.clientMessageId === clientId).length, 1);
-  assert.equal(replay.snapshot.draft.userTurnCount, 2);
   await assert.rejects(sessions.receiveMessage(session.id, author.id, "小音", "另一条消息", clientId), /已经发送/);
-  assert.deepEqual(repo.listUnfinishedGenerations(author.id).map(job => job.id), [result.job.id]);
-  assert.deepEqual(repo.listUnfinishedGenerations(user().id), []);
-  const finished = await waitForCompletion(result.job, author.id);
-  assert.equal(finished.status, "succeeded", finished.errorMessage ?? "");
-  generation.saveGeneration(finished.id, author.id);
   assert.deepEqual(repo.listUnfinishedGenerations(author.id), []);
 });
 
-test("queue rejection keeps both the user's turn and an accurate reply, including after retry", async () => {
+test("body edits include deletion, detect stale edits and feed subsequent writing and music", async () => {
   const author = user();
-  const session = sessions.newSeededSession(author.id, "今天的故事");
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const total = config.generationQueueLimit + config.generationMaxConcurrent;
-  let finished = 0;
-  const drained = new Promise<void>(done => {
-    for (let index = 0; index < total; index++) queue.enqueueGenerationTask(async () => {
-      await gate;
-      if (++finished === total) done();
-    });
-  });
-  try {
-    const clientId = randomUUID();
-    const result = await sessions.receiveMessage(session.id, author.id, "小音", "生成音乐", clientId);
-    assert.equal(result.job, null);
-    assert.match(result.generationError!, /任务较多/);
-    assert.equal(result.snapshot.status, "active");
-    assert.match(result.snapshot.draft.recentText, /生成音乐/);
-    assert.doesNotMatch(result.snapshot.messages.at(-1)!.content, /已经开始|正在生成|已加入/);
-    const retried = await sessions.receiveMessage(session.id, author.id, "小音", "生成音乐", clientId);
-    assert.equal(retried.generationError, result.generationError);
-    assert.equal(retried.snapshot.draft.userTurnCount, 2);
-  } finally { release(); await drained; }
+  const id = (await sessions.newSeededSession(author.id, "早上头疼")).id;
+  assert.throws(() => sessions.editSessionBody(id, user().id, "早上头疼", ""), /已经结束/);
+  sessions.editSessionBody(id, author.id, "早上头疼", "");
+  assert.throws(() => generation.beginGeneration(id, author.id), /先写下/);
+  const body = "下午在公园散步。";
+  sessions.editSessionBody(id, author.id, "", body);
+  assert.throws(() => sessions.editSessionBody(id, author.id, "", "旧稿"), /别处更新/);
+  await sessions.receiveMessage(id, author.id, "小音", "  听到了鸟叫。  ", undefined, false);
+  const job = await generation.beginGeneration(id, author.id);
+  const finished = await waitForCompletion(job, author.id);
+  assert.equal(finished.body, body + "\n\n  听到了鸟叫。  ");
+  assert.equal(finished.titleOptions?.length, 3);
+  const saved = generation.saveGeneration(finished.id, author.id, "公园 · 鸟鸣");
+  assert.equal(saved.title, "公园 · 鸟鸣");
+  assert.equal(saved.body, finished.body);
 });
 
 test("invalid model JSON is recoverable and high distress receives a stable response", async () => {
@@ -116,6 +102,34 @@ test("invalid model JSON is recoverable and high distress receives a stable resp
   assert.equal(result.snapshot.draft.recentText, content);
   assert.match(result.snapshot.messages.at(-1)!.content, /信任的人/);
   assert.equal(result.job, null);
+});
+
+test("polishing uses the edited paper and last question, keeps the original receipt and respects opt-out", async () => {
+  const author = user();
+  const session = await sessions.newSeededSession(author.id, "今天去了海边。");
+  sessions.editSessionBody(session.id, author.id, "今天去了海边。", "傍晚到了海边。");
+  repo.addSessionMessage(session.id, "agent", "当时听到什么声音？");
+  config.providerMode = "real";
+  const polished = "傍晚在海边，我只听见了浪声。";
+  const prompts: string[] = [];
+  globalThis.fetch = async (_url, init) => {
+    prompts.push(String(init?.body));
+    const content = JSON.stringify({ replyParts: ["这一刻记下来了。"], diaryParagraph: polished });
+    const chunk = { id: "test", object: "chat.completion.chunk", model: "test", created: 1 };
+    const packets = [
+      { ...chunk, choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: null }] },
+      { ...chunk, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+    ];
+    return new Response(packets.map(packet => `data: ${JSON.stringify(packet)}\n\n`).join("") + "data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
+  };
+  const first = await sessions.receiveMessage(session.id, author.id, "小音", "就浪声吧");
+  assert.equal(first.snapshot.draft.recentText, polished);
+  assert.equal(first.snapshot.messages.at(-2)?.content, "就浪声吧");
+  assert.match(prompts[0], /傍晚到了海边/);
+  assert.match(prompts[0], /当时听到什么声音/);
+  const second = await sessions.receiveMessage(session.id, author.id, "小音", "  后来下雨了  ", undefined, false);
+  assert.equal(second.snapshot.draft.recentText, polished + "\n  后来下雨了  ");
+  assert.equal(prompts.length, 2);
 });
 
 test("malformed model output is retried and the original turn is committed exactly once", async () => {
@@ -138,12 +152,12 @@ test("malformed model output is retried and the original turn is committed exact
   assert.equal(calls, 2);
   assert.equal(result.snapshot.draft.recentText, content);
   assert.equal(result.snapshot.messages.filter(message => message.role === "user").length, 1);
-  assert.match(result.snapshot.messages.at(-1)!.content, /这段话已经记下/);
+  assert.match(result.snapshot.messages.at(-1)!.content, /按原文记下/);
 });
 
 test("a music timeout retries once and a failed cover resumes without repeating successful music", async () => {
   const author = user();
-  const job = unscheduled(author.id);
+  const job = await unscheduled(author.id);
   config.providerMode = "real";
   let finalizations = 0;
   let songs = 0;
@@ -153,7 +167,7 @@ test("a music timeout retries once and a failed cover resumes without repeating 
     if (url.endsWith("/chat/completions")) {
       finalizations++;
       return Response.json({ choices: [{ message: { content: JSON.stringify({
-        title: "傍晚的公园", summary: "傍晚听鸟叫。", body: "今天在公园听到了鸟叫。", musicDirection: job.musicDirection,
+        titleOptions: ["公园 · 傍晚", "鸟鸣 · 日常", "散步 · 黄昏"], summary: "傍晚听鸟叫。", body: "今天在公园听到了鸟叫。", musicDirection: job.musicDirection,
       }) } }] });
     }
     if (url.endsWith("/wand/minimax-music/generation")) {
@@ -181,7 +195,7 @@ test("a music timeout retries once and a failed cover resumes without repeating 
 
 test("a cancelled in-flight task cannot attach its late response or unlock a newer task", async () => {
   const author = user();
-  const job = unscheduled(author.id);
+  const job = await unscheduled(author.id);
   await generation.runGenerationStage(job.id);
   let resolveFetch!: (response: Response) => void;
   let signal: AbortSignal | null | undefined;
@@ -210,7 +224,7 @@ test("a cancelled in-flight task cannot attach its late response or unlock a new
 test("Guangzhou music tries each gateway once and manual recovery resumes music on the backup", async (t) => {
   const warnings = t.mock.method(console, "warn", () => {});
   const author = user();
-  const job = unscheduled(author.id);
+  const job = await unscheduled(author.id);
   await generation.runGenerationStage(job.id);
   config.providerMode = "real";
   config.tokenHubBaseUrl = primary;
@@ -257,7 +271,7 @@ test("Guangzhou music tries each gateway once and manual recovery resumes music 
 
 test("replacing the music in a saved diary also fails over only once", async () => {
   const author = user();
-  const job = unscheduled(author.id);
+  const job = await unscheduled(author.id);
   await generation.runGeneration(job.id);
   const entry = generation.saveGeneration(job.id, author.id);
   const replacement = repo.createDiaryRegeneration(entry.id, author.id, "music", "");

@@ -4,10 +4,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { useAuth } from "./AuthContext";
-import { BottomNav } from "./BottomNav";
+import { BottomNav, type NavPage } from "./BottomNav";
 import { BrandMark } from "./AppIcon";
 
-export function AppShell({ children, requireAuth = true, guestContent }: { children: ReactNode; title?: string; requireAuth?: boolean; guestContent?: ReactNode }) {
+export function AppShell({ children, page, requireAuth = true, guestContent }: { children: ReactNode; page: NavPage; requireAuth?: boolean; guestContent?: ReactNode }) {
   const { user, loading, error, refresh } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
@@ -40,8 +40,8 @@ export function AppShell({ children, requireAuth = true, guestContent }: { child
               bars appear on every frame of the redesign. */}
           <img className="topbar-wave" src="/brand/wave-static.svg" alt="" aria-hidden="true" />
         </header>
-        <section key={`${user?.id ?? "guest"}:${pathname}`} className="app-content">{children}</section>
-        {user && <BottomNav />}
+        <section key={user?.id ?? "guest"} className="app-content">{children}</section>
+        {user && <BottomNav page={page} />}
       </div>
     </main>
   );

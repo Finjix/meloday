@@ -4,5 +4,5 @@ import { Welcome } from "@/components/Welcome";
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ session?: string | string[] }> }) {
   const { session } = await searchParams;
-  return <AppShell title="今天" guestContent={session ? undefined : <Welcome />}><HomeApp /></AppShell>;
+  return <AppShell page="/" guestContent={session ? undefined : <Welcome />}><HomeApp /></AppShell>;
 }
