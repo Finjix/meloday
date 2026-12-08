@@ -25,7 +25,6 @@ const { DEFAULT_AGENT_STATE } = await import("../src/lib/types");
 const originalFetch = globalThis.fetch;
 const configuredBase = config.tokenHubBaseUrl;
 const primary = "https://tokenhub.tencentmaas.com/v1";
-const backup = "https://tokenhub.tencentmaas.cn/v1";
 const musicPath = "/wand/minimax-music/generation";
 const sampleAudio = Buffer.from("ID3test music");
 
@@ -221,7 +220,7 @@ test("a cancelled in-flight task cannot attach its late response or unlock a new
   assert.deepEqual(repo.listUnfinishedGenerations(author.id).map(task => task.id), [replacement.id]);
 });
 
-test("Guangzhou music tries each gateway once and manual recovery resumes music on the backup", async (t) => {
+test("music retries and manual recovery use the configured MiniMax gateway", async (t) => {
   const warnings = t.mock.method(console, "warn", () => {});
   const author = user();
   const job = await unscheduled(author.id);
@@ -252,24 +251,24 @@ test("Guangzhou music tries each gateway once and manual recovery resumes music 
   assert.equal(failed.stage, "music");
   assert.equal(failed.audioAssetId, null);
   assert.match(failed.errorMessage!, /音乐生成服务.*HTTP 524.*音乐阶段/);
-  assert.match(failed.errorMessage!, /备用入口，发送音乐生成请求，耗时 \d+ 毫秒/);
+  assert.match(failed.errorMessage!, /主入口，发送音乐生成请求，耗时 \d+ 毫秒/);
   const recorded = warnings.mock.calls.map(call => call.arguments[1]);
   assert.deepEqual(recorded.map(event => [event.entrance, event.operation, event.attempt]), [
-    ["主入口", "发送音乐生成请求", 1], ["备用入口", "发送音乐生成请求", 2],
+    ["主入口", "发送音乐生成请求", 1], ["主入口", "发送音乐生成请求", 2],
   ]);
   assert.ok(recorded.every(event => event.elapsedMs >= 0 && event.attemptMs >= event.elapsedMs));
-  assert.deepEqual(calls, [primary + musicPath, backup + musicPath]);
+  assert.deepEqual(calls, [primary + musicPath, primary + musicPath]);
 
   const retry = await generation.retryGeneration(job.id, author.id);
   const complete = await waitForCompletion(retry, author.id);
   assert.equal(complete.status, "succeeded", complete.errorMessage ?? "");
   assert.equal(complete.body, failed.body);
-  assert.deepEqual(calls, [primary + musicPath, backup + musicPath, backup + musicPath, primary + musicPath]);
+  assert.deepEqual(calls, [primary + musicPath, primary + musicPath, primary + musicPath, primary + musicPath]);
   assert.match(upstreamError("minimax-music", "音乐生成服务", 504).message, /HTTP 504.*音乐阶段/);
   assert.equal(upstreamError("tokenhub", "文字服务", 524).message, "文字服务暂时没有响应，请稍后重试。");
 });
 
-test("replacing the music in a saved diary also fails over only once", async () => {
+test("replacing saved music retries once on its configured endpoint", async () => {
   const author = user();
   const job = await unscheduled(author.id);
   await generation.runGeneration(job.id);
@@ -287,7 +286,7 @@ test("replacing the music in a saved diary also fails over only once", async () 
   assert.equal(await runDiaryRegenerationStage(replacement.id), false);
   assert.equal(repo.getDiaryRegeneration(replacement.id, author.id)?.status, "succeeded");
   assert.notEqual(repo.getDiaryEntry(entry.id, author.id)?.audioAssetId, entry.audioAssetId);
-  assert.deepEqual(urls, [primary + musicPath, backup + musicPath]);
+  assert.deepEqual(urls, [primary + musicPath, primary + musicPath]);
 });
 
 test("custom gateways keep their address and returned URLs require a trusted credential-free download", async () => {
@@ -310,9 +309,9 @@ test("custom gateways keep their address and returned URLs require a trusted cre
     assert.equal(new Headers(init?.headers).has("authorization"), false);
     return new Response(sampleAudio, { headers: { "content-type": "audio/mpeg" } });
   };
-  assert.deepEqual((await generateMusic(direction, undefined, true)).buffer, sampleAudio);
+  assert.deepEqual((await generateMusic(direction)).buffer, sampleAudio);
   downloadUrl = "https://unknown.example/example.mp3";
-  await assert.rejects(generateMusic(direction, undefined, true), /不受信任/);
+  await assert.rejects(generateMusic(direction), /不受信任/);
   assert.deepEqual([requests, downloads], [2, 1]);
 });
 
@@ -385,12 +384,12 @@ test("music transport failures reveal only safe native categories and allowliste
   let sends = 0;
   for (const [failure, label, status] of cases) {
     globalThis.fetch = async () => { sends++; throw failure; };
-    await assert.rejects(generateMusic(DEFAULT_AGENT_STATE.musicDirection, undefined, true), error => {
+    await assert.rejects(generateMusic(DEFAULT_AGENT_STATE.musicDirection), error => {
       assert.ok(error instanceof ProviderError);
       assert.equal(error.status, status);
       assert.equal(error.retryable, true);
       assert.equal(error.musicDiagnostic?.transport, label);
-      assert.equal(error.musicDiagnostic?.entrance, "备用入口");
+      assert.equal(error.musicDiagnostic?.entrance, "主入口");
       assert.equal(error.musicDiagnostic?.operation, "发送音乐生成请求");
       assert.equal(error.musicDiagnostic?.upstreamHttpStatus, undefined);
       assert.match(error.message, /未收到上游 HTTP 响应/);

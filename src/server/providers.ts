@@ -178,7 +178,6 @@ type GeneratedFile = { buffer: Buffer; mimeType: string; extension: string };
 const MAX_PROVIDER_DOWNLOAD_BYTES = 25 * 1024 * 1024;
 const MAX_MUSIC_METADATA_BYTES = 128 * 1024;
 const GUANGZHOU_TOKENHUB = "https://tokenhub.tencentmaas.com/v1";
-const GUANGZHOU_BACKUP = "https://tokenhub.tencentmaas.cn/v1";
 
 type ImageMimeType = "image/jpeg" | "image/png" | "image/webp";
 
@@ -362,11 +361,11 @@ function fakeCover(): GeneratedFile {
   return { buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlE1jUAAAAASUVORK5CYII=", "base64"), mimeType: "image/png", extension: "png" };
 }
 
-export async function generateMusic(direction: MusicDirection, cancel?: AbortSignal, preferBackup = false): Promise<GeneratedFile> {
+export async function generateMusic(direction: MusicDirection, cancel?: AbortSignal): Promise<GeneratedFile> {
   if (config.providerMode === "fake") return { buffer: silentWav(), mimeType: "audio/wav", extension: "wav" };
-  // Only Tencent's documented Guangzhou primary can fail over with the same key.
-  const base = preferBackup && config.tokenHubBaseUrl === GUANGZHOU_TOKENHUB ? GUANGZHOU_BACKUP : config.tokenHubBaseUrl;
-  const entrance = base === GUANGZHOU_TOKENHUB ? "主入口" : base === GUANGZHOU_BACKUP ? "备用入口" : "自定义入口";
+  // The regional backup does not serve the MiniMax music route.
+  const base = config.tokenHubBaseUrl;
+  const entrance = base === GUANGZHOU_TOKENHUB ? "主入口" : "自定义入口";
   const started = Date.now();
   let stepStarted = started;
   let operation: MusicDiagnostic["operation"] = "准备音乐参数";

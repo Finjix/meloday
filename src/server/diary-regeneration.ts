@@ -29,7 +29,7 @@ export async function runDiaryRegenerationStage(jobId: string): Promise<boolean>
     if (!entry) throw new HttpError(404, "DIARY_NOT_FOUND", "这一页已被删除。");
     if (job.source_updated_at && job.source_updated_at !== entry.updatedAt) throw new HttpError(409, "DIARY_CHANGED", "这一页刚刚更新过，请重新生成。");
     const direction = feedback ? { ...entry.musicDirection, mood: `${entry.musicDirection.mood}；补充要求：${feedback}` } : entry.musicDirection;
-    const generated = kind === "music" ? await generateMusic(direction, undefined, job.attempts > 0) : await generateCover({
+    const generated = kind === "music" ? await generateMusic(direction) : await generateCover({
       title: entry.title, summary: feedback ? `${entry.summary}。补充要求：${feedback}` : entry.summary,
       body: entry.body, direction: entry.musicDirection,
     });

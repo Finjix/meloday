@@ -2,7 +2,7 @@ import { HttpError } from "./errors";
 import { config, assertProviderConfiguration } from "./config";
 
 export type MusicDiagnostic = {
-  entrance: "主入口" | "备用入口" | "自定义入口";
+  entrance: "主入口" | "自定义入口";
   operation: "准备音乐参数" | "发送音乐生成请求" | "读取返回的音频数据" | "下载返回的音频";
   elapsedMs: number;
   attemptMs: number;
