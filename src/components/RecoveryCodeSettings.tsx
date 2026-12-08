@@ -24,9 +24,9 @@ export function RecoveryCodeSettings() {
 
   return <details className="settings-card recovery-settings">
     <summary>账号恢复码</summary>
-    <p>忘记密码时，可以用恢复码找回账号。恢复码有效期为一年，只能使用一次。领取新码会立即作废旧码。</p>
+    <p>恢复码一年内可用一次。领取新码后，旧码失效。</p>
     {result ? <div role="status">
-      <p>请把恢复码保存在密码管理器或安全的离线位置。此码只在这里显示一次。</p>
+      <p>请保存恢复码，只显示这一次。</p>
       <samp>{result.code}</samp>
       <p>有效至 {new Date(result.expiresAt).toLocaleDateString("zh-CN")}。</p>
       <button type="button" className="button button-ghost" onClick={() => setResult(null)}>已保存，隐藏恢复码</button>

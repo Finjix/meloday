@@ -10,7 +10,6 @@ import { validateImageFile } from "@/lib/image-file";
 import { useDraftBody } from "@/lib/use-draft-body";
 import { MAX_DIARY_BODY_LENGTH, draftText, type GenerationJob, type SavedDraft, type SessionSnapshot, type User } from "@/lib/types";
 import { useAuth } from "./AuthContext";
-import { AnimatedAgentMessage } from "./AnimatedAgentMessage";
 import { AppIcon } from "./AppIcon";
 import { GenerationCard } from "./GenerationCard";
 import { changeGeneration, generationLabel, generationPending } from "./GenerationTasks";
@@ -47,11 +46,13 @@ export function HomeApp() {
 
 function SelectedDraft() {
   const { user } = useAuth();
-  const requestedId = useSearchParams().get("session");
-  return user ? <HomeWorkspace key={JSON.stringify([user.id, requestedId])} user={user} requestedId={requestedId} /> : null;
+  const params = useSearchParams();
+  const requestedId = params.get("session");
+  const resultId = params.get("result");
+  return user ? <HomeWorkspace key={JSON.stringify([user.id, requestedId, resultId])} user={user} requestedId={requestedId} resultId={resultId} /> : null;
 }
 
-function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string | null }) {
+function HomeWorkspace({ user, requestedId, resultId }: { user: User; requestedId: string | null; resultId: string | null }) {
   const { refresh } = useAuth();
   const router = useRouter();
   const [session, setSession] = useState<SessionSnapshot | null>(null);
@@ -133,11 +134,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
         rememberSession(user.id, active?.id ?? null);
         setSession(active && active.status === "generating" && latest && !generationPending(latest) ? { ...active, status: "active" } : active);
         setJob(latest);
-        // A finished job from a previous visit stays collapsed behind the
-        // "查看成品" button: auto-opening it on every home entry would cover
-        // the composer the user came back to write in. Only a job that
-        // finishes while this page is watching pops the card open (see poll).
-        setGenerationCardOpen(false);
+        setGenerationCardOpen(latest?.status === "succeeded" && latest.id === resultId);
         setPendingPhoto(photo);
         if (active) {
           let draft = readWritingDraft(user.id, active.id);
@@ -166,7 +163,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
     };
     void load();
     return () => controller.abort();
-  }, [requestedId, user.id, loadAttempt, applyReply]);
+  }, [requestedId, resultId, user.id, loadAttempt, applyReply]);
 
   useEffect(() => {
     if (!pendingPhoto) { setPreviewUrl(""); return; }
@@ -288,7 +285,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
     form.set("photo", file);
     try {
       const updated = await apiFetch<SessionSnapshot>(`/api/sessions/${sessionId}/photo`, { method: "POST", body: form });
-      setSession(updated);
+      applyReply(updated);
       setPendingPhoto(null);
       await persistPhoto(sessionId, null);
       return true;
@@ -317,7 +314,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
   const removeSessionPhoto = async () => {
     if (!session || busy || generating) return;
     setUploadingPhoto(true); setNotice("");
-    try { setSession(await apiFetch<SessionSnapshot>(`/api/sessions/${session.id}/photo`, { method: "DELETE" })); }
+    try { applyReply(await apiFetch<SessionSnapshot>(`/api/sessions/${session.id}/photo`, { method: "DELETE" })); }
     catch (err) { setNotice(err instanceof Error ? err.message : "照片移除失败。"); }
     finally { setUploadingPhoto(false); }
   };
@@ -476,7 +473,6 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
         <div className="studio-desk-intro">
           <div className="studio-desk-copy">
             <h2>聊聊今天</h2>
-            <p>边聊边整理，把值得记住的片段写进日记。</p>
             <button className="button button-large button-primary studio-write-button" onClick={startSession} disabled={busy || Boolean(listening)} aria-busy={creating}>
               {creating ? "正在准备…" : "开始写日记"}
               {creating ? <span className="loading-orbit" aria-hidden="true" /> : <AppIcon name="chat" />}
@@ -511,12 +507,12 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
           <button type="button" className="quick-music-card quick-music-card--relax"
             onClick={() => void startQuickMusic("relax")} disabled={busy || Boolean(listening)} aria-label="放松片刻，生成舒缓音乐">
             <span className="quick-music-icon"><AppIcon name="breeze" /></span>
-            <span><strong>放松片刻</strong><small>舒缓 · 慢节奏</small></span>
+            <span><strong>放松片刻</strong></span>
           </button>
           <button type="button" className="quick-music-card quick-music-card--move"
             onClick={() => void startQuickMusic("move")} disabled={busy || Boolean(listening)} aria-label="轻快出发，生成轻快音乐">
             <span className="quick-music-icon"><AppIcon name="bolt" /></span>
-            <span><strong>轻快出发</strong><small>明亮 · 轻快节奏</small></span>
+            <span><strong>轻快出发</strong></span>
           </button>
         </section>
         <RecentDiaries />
@@ -530,7 +526,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
           <div className="agent-avatar" aria-hidden="true"><AppIcon name="note" /></div>
           <div className="agent-bubble">
             <div className="agent-bubble-content" aria-live="polite" aria-atomic="true">
-              {sending ? <div className="agent-thinking" role="status"><span className="typing-dots" aria-hidden="true"><i /><i /><i /></span><span>正在倾听…</span></div> : agentReplyError ? <div className="agent-reply-error" role="alert"><span>{agentReplyError}</span><button type="button" disabled={editingDisabled || !input.trim()} onClick={() => void sendMessage()}>重试</button></div> : latestAgentMessage ? <AnimatedAgentMessage key={latestAgentMessage.id} content={latestAgentMessage.content} /> : <div className="agent-message"><p>今天有什么值得记下来的？</p></div>}
+              {sending ? <div className="agent-thinking" role="status"><span className="typing-dots" aria-hidden="true"><i /><i /><i /></span><span>正在倾听…</span></div> : agentReplyError ? <div className="agent-reply-error" role="alert"><span>{agentReplyError}</span><button type="button" disabled={editingDisabled || !input.trim()} onClick={() => void sendMessage()}>重试</button></div> : latestAgentMessage ? <div key={latestAgentMessage.id} className="agent-message agent-message--arrival">{latestAgentMessage.content}</div> : <div className="agent-message"><p>今天有什么值得记下来的？</p></div>}
             </div>
           </div>
         </section>
@@ -564,7 +560,7 @@ function HomeWorkspace({ user, requestedId }: { user: User; requestedId: string 
           </section>}
           {job?.status === "failed" && <section className="generation-failed" role="alert"><div><strong>{generationLabel(job)}</strong><p>{job.errorMessage || "可以从中断的步骤继续。"}</p></div><button className="button button-ghost" disabled={busy} onClick={() => void updateGeneration("retry")}>再试一次</button></section>}
           {job?.status === "cancelled" && <div className="creation-progress" role="status">生成已取消，可以继续编辑草稿。</div>}
-          {generationReady && !generationCardOpen && <section className="creation-progress"><strong>音乐日记已完成</strong><img className="creation-progress__wave creation-progress__wave--desktop" src="/brand/wave-pill-desktop.svg" alt="" aria-hidden="true" /><img className="creation-progress__wave creation-progress__wave--mobile" src="/brand/wave-pill-mobile.svg" alt="" aria-hidden="true" /><button type="button" className="button button-primary" onClick={() => { setSaveError(""); setGenerationCardOpen(true); }}>查看成品</button></section>}
+          {generationReady && !generationCardOpen && <section className="creation-progress"><strong>音乐日记已完成</strong><Image className="creation-progress__wave creation-progress__wave--desktop" width={278} height={33} unoptimized src="/brand/wave-pill-desktop.svg" alt="" aria-hidden="true" /><Image className="creation-progress__wave creation-progress__wave--mobile" width={93} height={20} unoptimized src="/brand/wave-pill-mobile.svg" alt="" aria-hidden="true" /><button type="button" className="button button-primary" onClick={() => { setSaveError(""); setGenerationCardOpen(true); }}>查看成品</button></section>}
           {noticeView}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
             <div className="composer-input">

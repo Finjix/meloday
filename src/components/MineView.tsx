@@ -80,7 +80,7 @@ export function MineView() {
       <div className="profile-avatar" role="img" aria-label={`${user.displayName} 的头像`}>
         {user.avatarAssetId ? <Image src={mediaUrl(user.avatarAssetId)!} alt="" fill sizes="75px" unoptimized /> : <AppIcon name="profile" />}
       </div>
-      <div><h1>{user.agentName}</h1><p>个人资料与日记设置</p></div>
+      <div><h1>{user.agentName}</h1></div>
     </div>
     {notice && <div className="notice" role="alert">{notice}</div>}
     {toast && <div className="notice notice-toast" role="status">{toast}</div>}

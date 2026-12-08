@@ -1,5 +1,5 @@
 import { draftText, type DiaryEntry, type GenerationJob, type MusicDirection } from "@/lib/types";
-import { claimActiveSessionForGeneration, createGenerationJob, completeGeneration, failGeneration, getDiaryEntryByGeneration, getGenerationJob, getGenerationRow, getLatestGenerationForSession, getCapacity, mapGeneration, saveDiaryEntry, setGenerationAsset, setGenerationRunning, updateGenerationContent } from "./repositories";
+import { claimActiveSessionForGeneration, createGenerationJob, completeGeneration, failGeneration, getDiaryEntryByGeneration, getGenerationJob, getGenerationRow, getLatestGenerationForSession, mapGeneration, saveDiaryEntry, setGenerationAsset, setGenerationRunning, updateGenerationContent } from "./repositories";
 import { submitGenerationJob } from "./generation-queue";
 import { getDb } from "./db";
 import { HttpError } from "./errors";
@@ -177,7 +177,5 @@ export function saveGeneration(generationId: string, userId: string, title?: str
   assertSessionIdle(job.sessionId);
   const session = getSessionSnapshot(job.sessionId, userId);
   if (!session || session.status !== "active") throw new HttpError(409, "SESSION_NOT_ACTIVE", "请等待当前任务完成，或在日记本中打开已保存的日记。");
-  const capacity = getCapacity(userId);
-  if (capacity.used >= capacity.limit) throw new HttpError(409, "CAPACITY_REACHED", `日记容量已用满（${capacity.limit} 篇）。扩容入口暂未开放。`);
   return saveDiaryEntry({ userId, generationId, title: title ?? job.title, summary: job.summary, body: job.body, musicDirection: job.musicDirection, audioAssetId: job.audioAssetId, coverAssetId: job.coverAssetId });
 }

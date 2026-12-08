@@ -10,8 +10,8 @@ import { useState } from "react";
  * label shows through instead of a blank disc.
  */
 export function VinylArt({ src, alt = "" }: { src: string | null | undefined; alt?: string }) {
-  const [unusable, setUnusable] = useState(false);
-  if (!src || unusable) return null;
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (!src || src === failedSrc) return null;
   return (
     <span className="vinyl-art">
       <Image
@@ -20,8 +20,8 @@ export function VinylArt({ src, alt = "" }: { src: string | null | undefined; al
         fill
         sizes="120px"
         unoptimized
-        onLoad={(event) => { if (event.currentTarget.naturalWidth <= 8) setUnusable(true); }}
-        onError={() => setUnusable(true)}
+        onLoad={(event) => { if (event.currentTarget.naturalWidth <= 8) setFailedSrc(src); }}
+        onError={() => setFailedSrc(src)}
       />
     </span>
   );

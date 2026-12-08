@@ -69,8 +69,8 @@ def export(database, media, destination):
             raise ValueError("SQLite foreign_key_check failed")
         versions = [r[0] for r in source.execute("SELECT version FROM schema_migrations ORDER BY version")]
         # Newer columns have defaults or are nullable on the migrated target.
-        if not versions or versions[-1] not in (7, 8, 9) or versions != list(range(1, versions[-1] + 1)):
-            raise ValueError("Expected a complete Meloday schema from version 7 through 9")
+        if not versions or versions[-1] not in (7, 8, 9, 10) or versions != list(range(1, versions[-1] + 1)):
+            raise ValueError("Expected a complete Meloday schema from version 7 through 10")
         extra = {r[0] for r in source.execute("SELECT name FROM sqlite_schema WHERE type='table'")} - set(TABLES) - {"schema_migrations", "sqlite_sequence"}
         if extra:
             raise ValueError(f"Review tables outside the supported source schema: {sorted(extra)}")

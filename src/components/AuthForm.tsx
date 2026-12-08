@@ -48,7 +48,6 @@ function AuthFormContent({ mode }: { mode: "login" | "register" }) {
       <section className="auth-card">
         <div className="auth-decoration"><BrandMark /></div>
         <h1>{isRegister ? "创建音乐日记本" : "登录 Meloday"}</h1>
-        <p className="auth-intro">{isRegister ? "把生活里的片段，写成自己的音乐。" : "回到你的日记本，接着写，也接着听。"}</p>
         <form onSubmit={submit}>
           <label>用户名
             <input
@@ -74,8 +73,7 @@ function AuthFormContent({ mode }: { mode: "login" | "register" }) {
           </button>
         </form>
         <p className="auth-switch">{isRegister ? "已经有账号了？" : "还没有账号？"}<Link href={`${isRegister ? "/login" : "/register"}${nextQuery}`}>{isRegister ? "直接登录" : "创建一个"}</Link></p>
-        {isRegister ? <p className="account-hint">注册后可在「我的」领取一次性恢复码，用于找回密码。</p> :
-          <p className="auth-switch"><Link href={`/recover${nextQuery}`}>忘记密码？</Link></p>}
+        {!isRegister && <p className="auth-switch"><Link href={`/recover${nextQuery}`}>忘记密码？</Link></p>}
         {isRegister && <CreationPrivacy />}
       </section>
     </main>

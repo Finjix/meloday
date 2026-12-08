@@ -14,9 +14,9 @@ export function DiaryCover({ src, alt = "", sizes = "(max-width: 700px) 100vw, 4
   sizes?: string;
   className?: string;
 }) {
-  const [unusable, setUnusable] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const classes = ["diary-cover", className].filter(Boolean).join(" ");
-  if (!src || unusable) {
+  if (!src || src === failedSrc) {
     return <div className={`${classes} diary-cover--fallback`}><div className="vinyl-disc"><div className="vinyl-platter" /></div></div>;
   }
   return (
@@ -27,8 +27,8 @@ export function DiaryCover({ src, alt = "", sizes = "(max-width: 700px) 100vw, 4
         fill
         sizes={sizes}
         unoptimized
-        onLoad={(event) => { if (event.currentTarget.naturalWidth <= 8) setUnusable(true); }}
-        onError={() => setUnusable(true)}
+        onLoad={(event) => { if (event.currentTarget.naturalWidth <= 8) setFailedSrc(src); }}
+        onError={() => setFailedSrc(src)}
       />
     </div>
   );

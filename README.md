@@ -23,8 +23,12 @@ The default development provider mode is `fake`, so the complete UI flow can be 
 - `npm run cleanup` removes expired temporary sessions and orphaned media.
 - `npm run capacity:grant -- alice 10` grants capacity using `MELODAY_ADMIN_TOKEN`.
 
-## Production notes
+## Production
 
-Run one standalone Node process behind Nginx, keep `MELODAY_DATABASE_PATH` and `MELODAY_MEDIA_DIR` on a persistent disk, enable SQLite WAL, and back up both paths. The generation runner resumes queued stages on startup. Each stage has one automatic retry for temporary provider failures. A provider call interrupted by a restart can be retried from the task list, preserving the outputs of earlier stages. The default media request timeout is five minutes.
+The live site runs on a Cloudflare Worker backed by a SQLite Durable Object. Cloudflare Pages forwards requests from the public domain to the Worker. Pushes to `main` trigger both deployments. See the [deployment guide](deploy/README.md#cloudflare) for build commands, runtime secrets and local Worker testing.
+
+### Standalone Node deployment
+
+Run one standalone Node process behind Nginx, keep `MELODAY_DATABASE_PATH` and `MELODAY_MEDIA_DIR` on a persistent disk, enable SQLite WAL, and back up both paths. The generation runner resumes queued stages on startup. Temporary text and cover failures can retry once. Music retries automatically only on an explicit rate-limit response. A provider call interrupted by a restart can be retried from the task list, preserving the outputs of earlier stages. The default media request timeout is five minutes.
 
 See [`deploy/README.md`](deploy/README.md) for Debian/systemd/Nginx setup.

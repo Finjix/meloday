@@ -209,14 +209,8 @@
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-.studio-desk-intro p {
-  max-width: 25ch;
-  margin: 8px 0 18px;
-  color: var(--muted);
-  font-size: var(--text-base);
-  line-height: 1.75;
-}
-.studio-write-button { padding-inline: 14px; }
+
+.studio-write-button { margin-top: 14px; padding-inline: 14px; }
 .studio-write-button .loading-orbit {
   width: 15px;
   height: 15px;
@@ -374,7 +368,7 @@
 .quick-music-icon svg { width: 23px; height: 23px; }
 .quick-music-card > span:nth-child(2) { position: relative; z-index: 1; display: grid; gap: 3px; min-width: 0; }
 .quick-music-card strong { font-size: var(--text-md); font-weight: 700; }
-.quick-music-card small { color: var(--muted); font-size: var(--text-xs); }
+
 
 /* ---- Recent diaries ---- */
 
@@ -1298,7 +1292,7 @@ textarea::placeholder { color: var(--muted-soft); }
 }
 .purchase-product h3 { margin: 0 0 5px; font-size: var(--text-sm); font-weight: 700; }
 .purchase-product strong { display: block; color: var(--brand); font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; }
-.purchase-product p { min-height: 0; margin: 5px 0 0; color: var(--muted); font-size: var(--text-2xs); line-height: 1.5; }
+
 
 /* ==========================================================================
    Diary book
@@ -1488,7 +1482,7 @@ textarea::placeholder { color: var(--muted-soft); }
   box-shadow: 0 6px 12px -4px rgba(53, 94, 76, 0.55);
 }
 .diary-calendar-grid button[aria-pressed="true"]::after { background: var(--accent); }
-.diary-calendar small { display: block; margin-top: 10px; color: var(--muted-soft); font-size: var(--text-2xs); }
+
 
 .diary-filter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
 .diary-clear-filters {
@@ -1621,7 +1615,6 @@ textarea::placeholder { color: var(--muted-soft); }
   .diary-list-card { grid-template-columns: 70px minmax(0, 1fr) 20px; }
 }
 .diary-published { color: var(--brand); }
-.diary-list-actions { display: flex; gap: 7px; margin-left: auto; }
 .diary-list-share { padding: 0; border: 0; background: transparent; color: var(--brand); font-size: var(--text-xs); font-weight: 700; }
 
 /* ---- Generation tasks panel ---- */
@@ -2060,11 +2053,12 @@ textarea::placeholder { color: var(--muted-soft); }
 }
 .auth-intro { margin: 10px 0 26px; color: var(--muted); font-size: var(--text-base); line-height: 1.8; }
 .auth-card form { display: grid; gap: 15px; }
+.auth-card h1 + form { margin-top: 24px; }
 .auth-card form .button { margin-top: 5px; }
 .auth-switch { margin: 22px 0 0; color: var(--muted); font-size: var(--text-sm); text-align: center; }
 .auth-switch a { margin-left: 4px; color: var(--brand); font-weight: 700; }
 .auth-switch a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.account-hint { margin: 14px 0 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.7; }
+
 
 .welcome-sample {
   margin: 22px 0;
@@ -2221,8 +2215,8 @@ textarea::placeholder { color: var(--muted-soft); }
     column-gap: 12px;
     align-items: center;
   }
-  .studio-desk-copy p { margin: 5px 0 0; font-size: var(--text-sm); }
-  .studio-write-button { grid-area: 1 / 2 / 3 / 3; min-height: 44px; }
+
+  .studio-write-button { grid-column: 2; min-height: 44px; margin-top: 0; }
   .quick-music-actions { grid-template-columns: minmax(0, 1fr); }
 }
 

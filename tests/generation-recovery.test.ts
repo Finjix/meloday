@@ -71,6 +71,15 @@ test("sending stays idempotent and never queues music, even after eight turns or
   assert.deepEqual(repo.listUnfinishedGenerations(author.id), []);
 });
 
+test("a rejected first message leaves the previous draft selected", async () => {
+  const author = user();
+  const previous = sessions.newSession(author.id);
+  const { enforceRateLimit } = await import("../src/server/rate-limit");
+  for (let i = 0; i < 40; i++) enforceRateLimit("message", author.id, { limit: 40, windowMs: 3600000 });
+  await assert.rejects(sessions.newSeededSession(author.id, "随手记"), { code: "RATE_LIMITED" });
+  assert.equal(repo.getLatestActiveSession(author.id)?.id, previous.id);
+});
+
 test("body edits include deletion, detect stale edits and feed subsequent writing and music", async () => {
   const author = user();
   const id = (await sessions.newSeededSession(author.id, "早上头疼")).id;

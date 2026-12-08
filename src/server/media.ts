@@ -106,7 +106,3 @@ export async function removeOrphanedMedia(minAgeMs?: number): Promise<number> {
   await Promise.all(rows.map((row) => unlink(absoluteStoragePath(row.storagePath)).catch(() => undefined)));
   return rows.length;
 }
-
-export function mediaUrl(assetId: string | null): string | null {
-  return assetId ? `/media/${encodeURIComponent(assetId)}` : null;
-}

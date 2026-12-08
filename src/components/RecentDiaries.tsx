@@ -43,7 +43,7 @@ export function RecentDiaries() {
       ) : (
         <p className="studio-recent-empty" role="status">
           <AppIcon name="diary" />
-          {failed ? "暂时无法加载最近的日记。" : entries === null ? "正在读取日记…" : "保存第一篇音乐日记后，就能在这里回听。"}
+          {failed ? "暂时无法加载最近的日记。" : entries === null ? "正在读取日记…" : "还没有保存的日记。"}
         </p>
       )}
     </section>

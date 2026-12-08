@@ -147,11 +147,12 @@ export function getCapacity(userId: string): { used: number; limit: number } {
 }
 
 export function getDiaryCheckinStatus(userId: string): DiaryCheckinStatus {
-  const rows = getDb().prepare("SELECT checkin_date FROM diary_checkins WHERE user_id = ? ORDER BY checkin_date DESC").all(userId) as Array<{ checkin_date: string }>;
-  const today = getCheckinDate();
-  const totalDays = rows.length;
+  const { totalDays, checkedToday } = getDb().prepare(`
+    SELECT COUNT(*) AS totalDays, MAX(checkin_date = ?) AS checkedToday
+    FROM diary_checkins WHERE user_id = ?
+  `).get(getCheckinDate(), userId) as { totalDays: number; checkedToday: number | null };
   const rewardReady = totalDays > 0 && totalDays % 7 === 0;
-  return { checkedToday: rows.some((row) => row.checkin_date === today), totalDays, progress: totalDays % 7, rewardReady };
+  return { checkedToday: Boolean(checkedToday), totalDays, progress: totalDays % 7, rewardReady };
 }
 
 export function createAuthSession(input: { userId: string; tokenHash: string; expiresAt: string }): void {

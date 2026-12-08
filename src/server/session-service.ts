@@ -24,7 +24,14 @@ export function newSession(userId: string): SessionSnapshot {
 export async function newSeededSession(userId: string, content: string, userName = "", polish = true): Promise<SessionSnapshot> {
   if (!content.trim() || content.length > 5000) throw new HttpError(400, "INVALID_SEED", "请写下 1 到 5000 字的今日片段。");
   const session = newSession(userId);
-  return (await receiveMessage(session.id, userId, userName, content, undefined, polish)).snapshot;
+  try {
+    return (await receiveMessage(session.id, userId, userName, content, undefined, polish)).snapshot;
+  } catch (error) {
+    // A failed first turn must not replace the user's last draft with an empty session.
+    getDb().prepare(`DELETE FROM active_sessions WHERE id = ? AND status = 'active'
+      AND body_revision = 0 AND user_turn_count = 0 AND photo_asset_id IS NULL`).run(session.id);
+    throw error;
+  }
 }
 
 export type QuickMusicPreset = "relax" | "move";
@@ -173,10 +180,4 @@ export function endSession(id: string, userId: string): void {
 export function markSessionActive(id: string, userId: string): void {
   getDb().prepare("UPDATE active_sessions SET status = 'active', last_activity_at = ?, expires_at = ? WHERE id = ? AND user_id = ? AND status = 'generating'")
     .run(new Date().toISOString(), expiresAtIso(), id, userId);
-}
-
-export function sessionBody(id: string, userId: string): { text: string; state: AgentState } {
-  assertSessionIdle(id);
-  const snapshot = activeSession(id, userId);
-  return { text: draftText(snapshot.draft), state: snapshot.state };
 }

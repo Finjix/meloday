@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { apiFetch, formatDate, formatTime } from "@/lib/client";
@@ -93,14 +95,14 @@ function TaskList() {
       <div className="generation-task-copy">
         <strong>{job.title || "音乐日记"}</strong>
         {/* Mobile-only waveform beside the title; the desktop frame has none here. */}
-        <img className="generation-task-wave" src="/brand/wave-mini-card.svg" alt="" aria-hidden="true" />
+        <Image className="generation-task-wave" width={58} height={18} unoptimized src="/brand/wave-mini-card.svg" alt="" aria-hidden="true" />
         <small>{formatDate(job.createdAt)} {formatTime(job.createdAt)} · {generationLabel(job)}</small>
         {job.errorMessage && (generationPending(job) || job.status === "failed") && <small>{job.errorMessage}</small>}
       </div>
       <div className="generation-task-actions">
         {generationPending(job) && <button type="button" className="button button-ghost" disabled={busyId !== null} onClick={() => void change(job, "cancel")}>取消生成</button>}
         {job.status === "failed" && <button type="button" className="button button-ghost" disabled={busyId !== null} onClick={() => void change(job, "retry")}>重试</button>}
-        <Link className="button button-ghost" href={`/?session=${encodeURIComponent(job.sessionId)}`}>{job.status === "succeeded" ? "查看成品" : "打开草稿"}</Link>
+        <Link className="button button-ghost" href={{ pathname: "/", query: { session: job.sessionId, ...(job.status === "succeeded" && { result: job.id }) } }}>{job.status === "succeeded" ? "查看成品" : "打开草稿"}</Link>
       </div>
     </li>)}</ul>
   </section>;

@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
@@ -38,7 +40,7 @@ export function AppShell({ children, page, requireAuth = true, guestContent }: {
           <Link href="/" className="brand-mark" aria-label="Meloday 首页"><BrandMark /></Link>
           {/* Static sound-wave mark, top right. Decorative only — the same twelve
               bars appear on every frame of the redesign. */}
-          <img className="topbar-wave" src="/brand/wave-static.svg" alt="" aria-hidden="true" />
+          <Image className="topbar-wave" width={111} height={33} unoptimized src="/brand/wave-static.svg" alt="" aria-hidden="true" />
         </header>
         <section key={user?.id ?? "guest"} className="app-content">{children}</section>
         {user && <BottomNav page={page} />}

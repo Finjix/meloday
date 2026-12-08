@@ -72,7 +72,6 @@ function SharePreview({ id, onClose, onPublished }: {
     onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
     onCancel={(event) => { event.preventDefault(); if (!publishing) onClose(); }}>
     <h2 id={headingId}>分享到社区？</h2>
-    <p>所有访客都可以查看下方的卡片。</p>
     {preview && <div className={styles.card}>
       <div className={styles.author}>
         {preview.author.avatarAssetId && <Image src={mediaUrl(preview.author.avatarAssetId)!} width={30} height={30} unoptimized alt="公开头像" />}
@@ -85,7 +84,7 @@ function SharePreview({ id, onClose, onPublished }: {
     </div>}
     {!preview && !error && <p role="status">正在读取分享预览…</p>}
     {error && <p role="alert">{error}</p>}
-    <p>日记正文、私人照片和对话仅自己可见。分享期间，公开昵称、头像、标题、摘要、封面和音乐的修改会同步到社区。</p>
+    <p>访客可查看这张卡片，后续修改也会同步。正文、照片和对话仅自己可见。</p>
     <div className="confirm-dialog-actions">
       <button type="button" className="button button-ghost" disabled={publishing} onClick={onClose}>取消</button>
       {error ? <button type="button" className="button button-primary" onClick={() => setReload((value) => value + 1)}>重新读取预览</button>

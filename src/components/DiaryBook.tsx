@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, formatDate, mediaUrl } from "@/lib/client";
@@ -53,6 +55,7 @@ export function DiaryBook() {
     longPressTimer.current = setTimeout(() => { longPressFired.current = true; setDeleteEntry(entry); longPressTimer.current = null; }, 650);
   };
   const load = async () => {
+    setLoading(true); setError("");
     try { const result = await apiFetch<{ entries: DiaryEntry[] }>("/api/diaries"); setEntries(result.entries); if (result.entries[0]) setCalendarMonth(localDate(result.entries[0].createdAt).slice(0, 7)); }
     catch (err) { setError(err instanceof Error ? err.message : "日记本暂时打不开。"); }
     finally { setLoading(false); }
@@ -109,35 +112,34 @@ export function DiaryBook() {
   };
 
   return <div className="page-scroll diary-book-page">
-    <div className="page-intro diary-page-intro"><div><h1>日记本</h1><p>{entries.length ? `已收录 ${entries.length} 篇音乐日记` : "在这里回听过往的日子。"}</p></div><Link href="/" className="button button-primary"><AppIcon name="newDiary" />写日记</Link></div>
-    {error && <div className="notice" role="alert">{error}</div>}
+    <div className="page-intro diary-page-intro"><div><h1>日记本</h1>{entries.length > 0 && <p>已收录 {entries.length} 篇音乐日记</p>}</div><Link href="/" className="button button-primary"><AppIcon name="newDiary" />写日记</Link></div>
+    {error && <div className="notice" role="alert">{error} {entries.length === 0 && <button type="button" className="text-button" onClick={() => void load()}>重试</button>}</div>}
     <GenerationTasks />
-    {entries.length === 0 ? <EmptyState icon="diary" title="还没有音乐日记" text="生成并保存第一篇日记，就能在这里回听。" /> : <div className="studio-library">
+    {entries.length === 0 ? !error && <EmptyState icon="diary" title="还没有音乐日记" /> : <div className="studio-library">
       <div className="studio-library-main">
-      {onThisDay.length > 0 && <section className="diary-review-panel"><span className="eyebrow">往年今日</span><h2>这一日，你曾留下</h2><div className="diary-review-links">{onThisDay.map((entry) => <Link href={`/diary/${entry.id}`} key={entry.id}>{entry.title}<span>{localDate(entry.createdAt).slice(0, 4)}</span></Link>)}</div></section>}
+      {onThisDay.length > 0 && <section className="diary-review-panel"><h2>往年今日</h2><div className="diary-review-links">{onThisDay.map((entry) => <Link href={`/diary/${entry.id}`} key={entry.id}>{entry.title}<span>{localDate(entry.createdAt).slice(0, 4)}</span></Link>)}</div></section>}
       {filtered.length === 0 ? <div className="diary-no-results">没有找到相符的日记。换个词或日期试试。</div> : <div className="diary-list">{filtered.map((entry, index) => {
         const cover = mediaUrl(entry.coverAssetId);
         // The design gives every row its own mini waveform; four variants cycle
         // so neighbouring rows never repeat.
         const waveVariant = (index % 4) + 1;
         return <article className="diary-list-card" key={entry.id} role="link" tabIndex={0}
-          onPointerDown={(event) => { if (event.isPrimary && event.button === 0 && !(event.target instanceof Element && event.target.closest(".diary-list-actions"))) startLongPress(entry); }}
+          onPointerDown={(event) => { if (event.isPrimary && event.button === 0) startLongPress(entry); }}
           onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onPointerLeave={cancelLongPress}
           onContextMenu={(event) => event.preventDefault()}
-          onClick={(event) => {
-            if (event.target instanceof Element && event.target.closest(".diary-list-actions")) return;
+          onClick={() => {
             if (longPressFired.current) { longPressFired.current = false; return; }
             setSelectedEntry(entry);
           }}
           onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedEntry(entry); } }}>
           <div className="diary-list-cover"><div className="vinyl-platter"><VinylArt src={cover} alt="" /></div></div>
           <div className="diary-list-copy"><div className="diary-list-meta"><span className="eyebrow">{formatDate(entry.createdAt)}</span>{entry.publishedAt && <span className="eyebrow diary-published">分享中</span>}</div><h2>{entry.title}</h2><p>{entry.summary}</p></div>
-          <img className="diary-list-wave" src={`/brand/wave-mini-row-${waveVariant}.svg`} alt="" aria-hidden="true" />
+          <Image className="diary-list-wave" width={107} height={30} unoptimized src={`/brand/wave-mini-row-${waveVariant}.svg`} alt="" aria-hidden="true" />
           <AppIcon className="diary-list-arrow" name="next" />
         </article>;
       })}</div>}
       <section className="diary-review-panel" aria-label="月度回顾与歌单">
-        <div className="diary-section-heading"><div><span className="eyebrow">回听日子</span><h2>月度回顾</h2></div><label className="diary-month-select">月份<select aria-label="月份" value={selectedMonth} onChange={(event) => { setReviewMonth(event.target.value); setTrackIndex(0); setAutoPlayTrackId(null); setPlayRequest(0); }}>{months.map((month) => <option value={month} key={month}>{month}</option>)}</select></label></div>
+        <div className="diary-section-heading"><h2>月度回顾</h2><label className="diary-month-select">月份<select aria-label="月份" value={selectedMonth} onChange={(event) => { setReviewMonth(event.target.value); setTrackIndex(0); setAutoPlayTrackId(null); setPlayRequest(0); }}>{months.map((month) => <option value={month} key={month}>{month}</option>)}</select></label></div>
         <p>{selectedMonth.replace("-", " 年 ")} 月，你留下了 {monthly.length} 篇音乐日记{dominantMood ? `，最常出现的心情是「${dominantMood}」` : ""}。</p>
         {activeTrack && <div className="diary-playlist">
           <div className="diary-section-heading"><h3>本月歌单 · {playlist.length} 首</h3></div>
@@ -164,7 +166,6 @@ export function DiaryBook() {
         <div className="diary-calendar" aria-label="按日历查找日记">
           <div className="diary-calendar-heading"><strong>{calendarYear} 年 {calendarMonthNumber} 月</strong><div><button type="button" onClick={() => shiftCalendar(-1)} aria-label="上个月"><AppIcon name="previous" /></button><button type="button" onClick={() => shiftCalendar(1)} aria-label="下个月"><AppIcon name="next" /></button></div></div>
           <div className="diary-calendar-grid">{["一", "二", "三", "四", "五", "六", "日"].map((weekday) => <span key={weekday} className="diary-calendar-weekday">{weekday}</span>)}{calendarDates.map((value, index) => value ? <button key={value} type="button" className={diaryDates.has(value) ? "has-diary" : ""} aria-label={`${value}${diaryDates.has(value) ? "，有日记" : ""}`} aria-pressed={date === value} onClick={() => setDate((current) => current === value ? "" : value)}>{Number(value.slice(-2))}</button> : <span key={`blank-${index}`} />)}</div>
-          <small>有标记的日期写过日记；再点一次可取消选择。</small>
         </div>
         <div className="diary-filter-grid">
           <label>选择日期<input type="date" value={date} onChange={(event) => { setDate(event.target.value); if (event.target.value) setCalendarMonth(event.target.value.slice(0, 7)); }} /></label>
@@ -174,6 +175,6 @@ export function DiaryBook() {
       </section>
     </div>}
     {selectedEntry && <DiaryDialog entry={selectedEntry} onClose={() => setSelectedEntry(null)} onUpdate={updateEntry} />}
-    <ConfirmDialog open={Boolean(deleteEntry)} title="确定删除这一页吗？" description="" confirmLabel="删除这一页" busy={busyEntryId === deleteEntry?.id} onCancel={() => setDeleteEntry(null)} onConfirm={() => void remove()} />
+    <ConfirmDialog open={Boolean(deleteEntry)} title="确定删除这一页吗？" confirmLabel="删除这一页" busy={busyEntryId === deleteEntry?.id} onCancel={() => setDeleteEntry(null)} onConfirm={() => void remove()} />
   </div>;
 }

@@ -33,8 +33,8 @@ export function RecoverForm({ loginHref }: { loginHref: string }) {
   return <main className="auth-page"><section className="auth-card">
     <div className="auth-decoration"><BrandMark /></div>
     <h1>{done ? "密码已重置" : "找回密码"}</h1>
-    {done ? <p role="status">所有旧登录已退出。请用新密码登录，并在「我的」领取新的恢复码。</p> : <>
-      <p className="auth-intro">请输入你在「我的」中预先保存的恢复码。领取恢复码需要登录并验证当前密码。</p>
+    {done ? <p role="status">请用新密码登录，再领取新的恢复码。</p> : <>
+      <p className="auth-intro">使用在「我的」中领取的恢复码。</p>
       <form onSubmit={submit}>
         <label>用户名<input name="username" autoComplete="username" required minLength={2} maxLength={24} /></label>
         <label>一次性恢复码<input name="code" autoComplete="off" spellCheck={false} required maxLength={64} /></label>
