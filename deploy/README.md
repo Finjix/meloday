@@ -53,6 +53,6 @@ Keep `client_max_body_size 11m` in Nginx to accommodate a 10 MB photo plus multi
 
 `TOKENHUB_IMAGE_MODEL` defaults to `seedream-image-v5.0-flash`. Music requests use inline audio. When the model returns a download URL, its exact CDN hostname must be in `TOKENHUB_ALLOWED_DOWNLOAD_HOSTS`.
 
-With the default Guangzhou API base, the music stage can use Tencent's second Guangzhou endpoint on retry. A custom `TOKENHUB_BASE_URL` is used for every attempt. [Tencent's regional API endpoints](https://cloud.tencent.com/document/product/1823/130078)
+All MiniMax music attempts use the configured `TOKENHUB_BASE_URL`. Tencent documents the Guangzhou `.com` endpoint for music. The regional `.cn` endpoint returned HTTP 404 on the music route during production testing. [Tencent MiniMax music API](https://cloud.tencent.com/document/product/1823/135323)
 
 The Node server restores queued stages on startup. The Worker restores its queue alarm when its Durable Object starts and during daily cleanup. Both runtimes retain completed stages when an interrupted provider call needs a manual retry. Maintenance commands can open the database while generation runs. Orphaned media have a five-minute attachment grace period. Historical revisions retain their referenced files.

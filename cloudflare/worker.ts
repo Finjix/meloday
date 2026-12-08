@@ -7,6 +7,7 @@ import { restoreGenerationAlarm, runGenerationQueueAlarm } from "../src/server/g
 interface Env {
   DATABASE: DurableObjectNamespace<MelodayDatabase>;
   ASSETS: Fetcher;
+  WORKER_VERSION: WorkerVersionMetadata;
 }
 
 export class MelodayDatabase extends DurableObject<Env> {
@@ -16,10 +17,15 @@ export class MelodayDatabase extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(() => runWithDurableStorage(ctx.storage, restoreGenerationAlarm));
   }
 
-  fetch(request: Request): Promise<Response> {
-    return runWithDurableStorage(this.ctx.storage, () =>
+  async fetch(request: Request): Promise<Response> {
+    const response = await runWithDurableStorage(this.ctx.storage, () =>
       app.fetch(request, this.env, { waitUntil: this.ctx.waitUntil.bind(this.ctx) })
     );
+    if (new URL(request.url).pathname !== "/health") return response;
+    const health = new Response(response.body, response);
+    health.headers.set("X-Meloday-Worker-Version", this.env.WORKER_VERSION.id);
+    health.headers.set("Cache-Control", "no-store");
+    return health;
   }
 
   cleanup() {
