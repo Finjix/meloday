@@ -238,7 +238,7 @@ test("music retries and manual recovery use the configured MiniMax gateway", asy
     assert.equal(init?.redirect, "manual");
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer local-test-only");
     const request = JSON.parse(String(init?.body));
-    assert.equal(request.output_format, "hex");
+    assert.equal(request.output_format, ["hex", "url", "url", "hex"][calls.length - 1]);
     assert.equal(request.model, config.musicModel);
     assert.equal(request.is_instrumental, true);
     assert.ok(init?.signal);

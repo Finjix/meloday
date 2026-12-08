@@ -135,7 +135,10 @@ export async function runGenerationStage(jobId: string): Promise<boolean> {
 
     const card = mapGeneration(row);
     const music = row.stage === "music";
-    const file = music ? await generateMusic(card.musicDirection, controller.signal)
+    const parent = music && row.parent_generation_id ? getGenerationRow(row.parent_generation_id) : null;
+    const retryingTimeout = parent?.stage === "music" && /HTTP (504|524)/.test(parent.error_message ?? "");
+    const useDownload = retryingTimeout ? row.stage_attempts === 0 : row.stage_attempts > 0;
+    const file = music ? await generateMusic(card.musicDirection, controller.signal, useDownload ? "url" : "hex")
       : await generateCover({ title: card.title, summary: card.summary, body: card.body, direction: card.musicDirection }, controller.signal);
     if (!stillRunning()) return false;
     const asset = await writeMedia(music ? "audio" : "cover", row.user_id, file.buffer, file.mimeType, file.extension);
