@@ -38,7 +38,7 @@ export function Community() {
 
   if (!page && loading) return <div className="page-scroll loading-panel" role="status"><span className="loading-orbit" />正在查看圈子…</div>;
   return <div className="page-scroll community-page">
-    <div className="page-intro"><h1>圈子</h1><span className="community-mark"><AppIcon name="circle" /></span></div>
+    <div className="page-intro"><h1>圈子</h1></div>
     {error && <div className="notice" role="alert">{error} <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>重试</button></div>}
     {page && (page.items.length === 0 ? <EmptyState icon="circle" title="还没有公开的日记" /> : <>
       <div className="community-grid">{page.items.map((item) => {

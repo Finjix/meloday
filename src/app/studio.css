@@ -1224,6 +1224,16 @@ textarea::placeholder { color: var(--muted-soft); }
   overflow: hidden;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
 }
+.shared-diary-nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--paper);
+}
+.shared-diary-nav .button { min-height: 44px; }
+.shared-diary-nav + .shared-diary-cover { border-radius: 0; }
 .diary-cover { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .diary-cover img { object-fit: cover; }
 .diary-cover--fallback {

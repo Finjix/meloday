@@ -46,7 +46,9 @@ export function SharedDiaryDialog({ id, onClose }: { id: string; onClose: () => 
   const authorAvatar = mediaUrl(entry?.authorAvatarAssetId ?? null);
   return createPortal(<div className="shared-diary-backdrop" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={onClose}>
     <article ref={panelRef} className="shared-diary-dialog" onClick={(event) => event.stopPropagation()}>
-      <button type="button" className="shared-diary-close" onClick={onClose} aria-label="关闭详情"><AppIcon name="close" /></button>
+      <div className="shared-diary-nav">
+        <button type="button" className="button button-primary" onClick={onClose}><AppIcon name="arrowLeft" />返回圈子</button>
+      </div>
       {!entry && !error && <div className="shared-diary-status"><span className="loading-orbit" />正在展开这张卡片…</div>}
       {error && <div className="shared-diary-status">{error}</div>}
       {entry && <><DiaryCover className="shared-diary-cover" src={cover} alt="分享日记封面" /><div className="shared-diary-copy"><div className="author-line"><span className="avatar-mini">{authorAvatar ? <Image src={authorAvatar} alt="" fill sizes="28px" unoptimized /> : entry.authorName.slice(0, 1)}</span><span>{entry.authorName}</span><time>{formatDate(entry.publishedAt)}</time></div><h2 id={titleId}>{entry.title}</h2><p className="shared-diary-summary">{entry.summary}</p>{audio && <AudioPlayer src={audio} cover={cover} coverAlt="" />}</div></>}

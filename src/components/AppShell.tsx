@@ -7,9 +7,17 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { useAuth } from "./AuthContext";
 import { BottomNav, type NavPage } from "./BottomNav";
-import { BrandMark } from "./AppIcon";
+import { AppIcon, BrandMark } from "./AppIcon";
 
-export function AppShell({ children, page, requireAuth = true, guestContent }: { children: ReactNode; page: NavPage; requireAuth?: boolean; guestContent?: ReactNode }) {
+type ShellProps = {
+  children: ReactNode;
+  page: NavPage;
+  requireAuth?: boolean;
+  guestContent?: ReactNode;
+  backLink?: { href: string; label: string };
+};
+
+export function AppShell({ children, page, requireAuth = true, guestContent, backLink }: ShellProps) {
   const { user, loading, error, refresh } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
@@ -37,10 +45,9 @@ export function AppShell({ children, page, requireAuth = true, guestContent }: {
     <main className="app-root">
       <div className={user ? "app-shell app-shell--signed-in" : "app-shell"}>
         <header className="topbar">
+          {backLink && <Link href={backLink.href} replace className="button button-primary"><AppIcon name="arrowLeft" />{backLink.label}</Link>}
           <Link href="/" className="brand-mark" aria-label="Meloday 首页"><BrandMark /></Link>
-          {/* Static sound-wave mark, top right. Decorative only — the same twelve
-              bars appear on every frame of the redesign. */}
-          <Image className="topbar-wave" width={111} height={33} unoptimized src="/brand/wave-static.svg" alt="" aria-hidden="true" />
+          {!backLink && <Image className="topbar-wave" width={111} height={33} unoptimized src="/brand/wave-static.svg" alt="" aria-hidden="true" />}
         </header>
         <section key={user?.id ?? "guest"} className="app-content">{children}</section>
         {user && <BottomNav page={page} />}
