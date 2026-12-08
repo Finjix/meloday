@@ -113,13 +113,13 @@ function musicTransportFailure(error: unknown) {
 export function musicRequestError(error: unknown, context: MusicDiagnostic): ProviderError {
   const location = `${context.entrance}，${context.operation}，耗时 ${context.elapsedMs} 毫秒`;
   if (error instanceof ProviderError) {
-    return new ProviderError(error.provider, error.status, `${error.message.replace(/。$/, "")}（${location}）。`, error.retryable, context);
+    return new ProviderError(error.provider, error.status, `${error.message.replace(/。$/, "")}（${location}）。`, context.operation === "发送音乐生成请求" && context.upstreamHttpStatus === 429, context);
   }
   const failure = musicTransportFailure(error);
   const http = context.upstreamHttpStatus !== undefined ? `，已收到上游 HTTP ${context.upstreamHttpStatus}`
     : context.operation === "准备音乐参数" ? "" : "，未收到上游 HTTP 响应";
   const message = `${context.operation}失败，${failure.label}（${context.entrance}${http}，耗时 ${context.elapsedMs} 毫秒）。`;
-  return new ProviderError("minimax-music", failure.status, message, true, { ...context, transport: failure.label });
+  return new ProviderError("minimax-music", failure.status, message, false, { ...context, transport: failure.label });
 }
 
 export async function tokenHubChat(system: string, user: string, maxTokens = 1600, cancel?: AbortSignal): Promise<string> {

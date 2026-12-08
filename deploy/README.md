@@ -51,7 +51,7 @@ Check `curl -fsS http://127.0.0.1:3000/health` after restarts. Do not put API ke
 
 Keep `client_max_body_size 11m` in Nginx to accommodate a 10 MB photo plus multipart overhead. The server also bounds streamed uploads. Production authentication cookies require HTTPS. The reverse proxy must overwrite `X-Forwarded-Proto` and `X-Forwarded-Host`.
 
-`TOKENHUB_IMAGE_MODEL` defaults to `seedream-image-v5.0-flash`. Music requests normally use inline audio and can request a compact download URL on retry. When the model returns a download URL, its exact CDN hostname must be in `TOKENHUB_ALLOWED_DOWNLOAD_HOSTS`.
+`TOKENHUB_IMAGE_MODEL` defaults to `seedream-image-v5.0-flash`. Music requests use inline audio. On Workers the synchronous Guangzhou music POST uses a verified TLS connection to the configured Tencent music endpoint so it can wait beyond the HTTP proxy read timeout. Only an explicit rate-limit response can automatically resubmit a music job. When the model returns a download URL, its exact CDN hostname must be in `TOKENHUB_ALLOWED_DOWNLOAD_HOSTS`.
 
 All MiniMax music attempts use the configured `TOKENHUB_BASE_URL`. Tencent documents the Guangzhou `.com` endpoint for music. The regional `.cn` endpoint returned HTTP 404 on the music route during production testing. [Tencent MiniMax music API](https://cloud.tencent.com/document/product/1823/135323)
 

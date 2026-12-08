@@ -2,7 +2,8 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "types": ["node", "@cloudflare/workers-types"],
+    "lib": ["dom", "dom.iterable", "es2024"],
     "incremental": false
   },
-  "include": ["worker.ts", "../vite.config.ts"]
+  "include": ["worker.ts", "music-request.ts", "../vite.config.ts"]
 }

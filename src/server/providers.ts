@@ -1,3 +1,4 @@
+import { requestMusic } from "@/server/music-request";
 import { z } from "zod";
 import { runAgentPrompt } from "@/server/agent-prompt";
 import { connectionError, musicRequestError, providerSignal, ProviderError, safeText, tokenHubChat, upstreamError, type MusicDiagnostic } from "./tokenhub";
@@ -361,7 +362,7 @@ function fakeCover(): GeneratedFile {
   return { buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlE1jUAAAAASUVORK5CYII=", "base64"), mimeType: "image/png", extension: "png" };
 }
 
-export async function generateMusic(direction: MusicDirection, cancel?: AbortSignal, outputFormat: "hex" | "url" = "hex"): Promise<GeneratedFile> {
+export async function generateMusic(direction: MusicDirection, cancel?: AbortSignal): Promise<GeneratedFile> {
   if (config.providerMode === "fake") return { buffer: silentWav(), mimeType: "audio/wav", extension: "wav" };
   // The regional backup does not serve the MiniMax music route.
   const base = config.tokenHubBaseUrl;
@@ -379,12 +380,12 @@ export async function generateMusic(direction: MusicDirection, cancel?: AbortSig
     const init: RequestInit = {
       method: "POST",
       headers: new Headers({ Authorization: `Bearer ${config.tokenHubApiKey}`, "Content-Type": "application/json" }),
-      body: JSON.stringify({ model: config.musicModel, prompt: `${direction.style}, ${direction.mood}, ${direction.tempo}, ${direction.instruments.join(", ")}`, is_instrumental: true, output_format: outputFormat, audio_setting: { sample_rate: 44100, bitrate: 256000, format: "mp3" } }),
+      body: JSON.stringify({ model: config.musicModel, prompt: `${direction.style}, ${direction.mood}, ${direction.tempo}, ${direction.instruments.join(", ")}`, is_instrumental: true, output_format: "hex", audio_setting: { sample_rate: 44100, bitrate: 256000, format: "mp3" } }),
       redirect: "manual",
-      signal: providerSignal(cancel),
+      signal: providerSignal(cancel, config.musicTimeoutMs),
     };
     startStep("发送音乐生成请求");
-    const response = await fetch(`${base}/wand/minimax-music/generation`, init);
+    const response = await requestMusic(`${base}/wand/minimax-music/generation`, init);
     upstreamHttpStatus = response.status;
     if (!response.ok) {
       const failure = upstreamError("minimax-music", "音乐生成服务", response.status);

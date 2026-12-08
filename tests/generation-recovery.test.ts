@@ -154,7 +154,7 @@ test("malformed model output is retried and the original turn is committed exact
   assert.match(result.snapshot.messages.at(-1)!.content, /按原文记下/);
 });
 
-test("a music timeout retries once and a failed cover resumes without repeating successful music", async () => {
+test("a music timeout waits for manual retry and a failed cover resumes without repeating successful music", async () => {
   const author = user();
   const job = await unscheduled(author.id);
   config.providerMode = "real";
@@ -178,14 +178,19 @@ test("a music timeout retries once and a failed cover resumes without repeating 
     return Response.json({ data: [{ b64_json: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlE1jUAAAAASUVORK5CYII=" }] });
   };
   await generation.runGeneration(job.id);
-  const failed = generation.getGeneration(job.id, author.id);
+  const timedOut = generation.getGeneration(job.id, author.id);
+  assert.equal(timedOut.stage, "music");
+  assert.equal(timedOut.status, "failed");
+  assert.equal(songs, 1);
+  const resumed = await generation.retryGeneration(job.id, author.id);
+  const failed = await waitForCompletion(resumed, author.id);
   assert.equal(failed.status, "failed");
   assert.equal(failed.stage, "cover");
   assert.ok(failed.audioAssetId);
   assert.equal(songs, 2);
   assert.equal(covers, 2);
-  const retry = await generation.retryGeneration(job.id, author.id);
-  assert.equal((await generation.retryGeneration(job.id, author.id)).id, retry.id);
+  const retry = await generation.retryGeneration(failed.id, author.id);
+  assert.equal((await generation.retryGeneration(failed.id, author.id)).id, retry.id);
   const complete = await waitForCompletion(retry, author.id);
   assert.equal(complete.status, "succeeded", complete.errorMessage ?? "");
   assert.equal(complete.audioAssetId, failed.audioAssetId);
@@ -238,11 +243,11 @@ test("music retries and manual recovery use the configured MiniMax gateway", asy
     assert.equal(init?.redirect, "manual");
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer local-test-only");
     const request = JSON.parse(String(init?.body));
-    assert.equal(request.output_format, ["hex", "url", "url", "hex"][calls.length - 1]);
+    assert.equal(request.output_format, "hex");
     assert.equal(request.model, config.musicModel);
     assert.equal(request.is_instrumental, true);
     assert.ok(init?.signal);
-    if (calls.length <= 3) return new Response(null, { status: calls.length === 2 ? 524 : 504 });
+    if (calls.length <= 2) return new Response(null, { status: calls.length === 2 ? 524 : 429 });
     return Response.json({ data: { audio: sampleAudio.toString("hex"), status: 2 }, base_resp: { status_code: 0 } });
   };
   await generation.runGeneration(job.id);
@@ -263,7 +268,7 @@ test("music retries and manual recovery use the configured MiniMax gateway", asy
   const complete = await waitForCompletion(retry, author.id);
   assert.equal(complete.status, "succeeded", complete.errorMessage ?? "");
   assert.equal(complete.body, failed.body);
-  assert.deepEqual(calls, [primary + musicPath, primary + musicPath, primary + musicPath, primary + musicPath]);
+  assert.deepEqual(calls, [primary + musicPath, primary + musicPath, primary + musicPath]);
   assert.match(upstreamError("minimax-music", "音乐生成服务", 504).message, /HTTP 504.*音乐阶段/);
   assert.equal(upstreamError("tokenhub", "文字服务", 524).message, "文字服务暂时没有响应，请稍后重试。");
 });
@@ -279,7 +284,7 @@ test("replacing saved music retries once on its configured endpoint", async () =
   const urls: string[] = [];
   globalThis.fetch = async input => {
     urls.push(String(input));
-    return urls.length === 1 ? new Response(null, { status: 524 })
+    return urls.length === 1 ? new Response(null, { status: 429 })
       : Response.json({ data: { status: 2, audio: sampleAudio.toString("hex") } });
   };
   assert.equal(await runDiaryRegenerationStage(replacement.id), true);
@@ -354,7 +359,7 @@ test("reported upstream HTTP status is the actual response from the music endpoi
         assert.ok(error instanceof ProviderError);
         assert.equal(error.musicDiagnostic?.operation, operation);
         assert.equal(error.musicDiagnostic?.upstreamHttpStatus, status);
-        assert.equal(error.retryable, status !== 401);
+        assert.equal(error.retryable, operation === "发送音乐生成请求" && status === 429);
         assert.ok(error.message.includes(`上游 HTTP ${status}`));
         assert.doesNotMatch(error.message, /private upstream detail/);
         return true;
@@ -387,7 +392,7 @@ test("music transport failures reveal only safe native categories and allowliste
     await assert.rejects(generateMusic(DEFAULT_AGENT_STATE.musicDirection), error => {
       assert.ok(error instanceof ProviderError);
       assert.equal(error.status, status);
-      assert.equal(error.retryable, true);
+      assert.equal(error.retryable, false);
       assert.equal(error.musicDiagnostic?.transport, label);
       assert.equal(error.musicDiagnostic?.entrance, "主入口");
       assert.equal(error.musicDiagnostic?.operation, "发送音乐生成请求");

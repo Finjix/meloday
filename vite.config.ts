@@ -12,6 +12,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: [
+      { find: "@/server/music-request", replacement: local("./cloudflare/music-request.ts") },
       { find: "@/server/agent-prompt", replacement: local("./src/server/agent-prompt.worker.ts") },
       { find: "better-sqlite3", replacement: local("./src/server/durable-native-stub.ts") },
       { find: "@", replacement: local("./src") },
