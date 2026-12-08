@@ -1337,6 +1337,12 @@ textarea::placeholder { color: var(--muted-soft); }
 .diary-review-panel > p,
 .diary-section-heading p { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.75; }
 
+.diary-search-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
 .diary-search-label,
 .diary-filter-grid label,
 .diary-edit-form label,
@@ -1482,13 +1488,14 @@ textarea::placeholder { color: var(--muted-soft); }
 
 .diary-filter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
 .diary-clear-filters {
-  margin-top: 12px;
-  padding: 0;
+  min-height: 44px;
+  padding: 0 4px;
   border: 0;
   background: none;
   color: var(--brand);
   font-size: var(--text-sm);
   font-weight: 700;
+  white-space: nowrap;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -2231,7 +2238,6 @@ textarea::placeholder { color: var(--muted-soft); }
   .mine-page .settings-card .upload-link,
   .diary-calendar-heading button,
   .diary-track-list button,
-  .diary-clear-filters,
   .generation-topbar,
   .generation-card-meta .button,
   .detail-actions-top .button,

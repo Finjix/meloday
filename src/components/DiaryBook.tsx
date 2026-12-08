@@ -157,7 +157,10 @@ export function DiaryBook() {
       </section>
       </div>
       <section className="diary-filter-panel" aria-label="查找日记">
-        <label className="diary-search-label">搜索日记<span className="studio-search-field"><AppIcon name="search" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题或片段" /></span></label>
+        <div className="diary-search-controls">
+          <label className="diary-search-label">搜索日记<span className="studio-search-field"><AppIcon name="search" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题或片段" /></span></label>
+          <button className="diary-clear-filters" type="button" disabled={!(query || date || mood || style)} onClick={() => { setQuery(""); setDate(""); setMood(""); setStyle(""); }}>清除筛选</button>
+        </div>
         <div className="diary-calendar" aria-label="按日历查找日记">
           <div className="diary-calendar-heading"><strong>{calendarYear} 年 {calendarMonthNumber} 月</strong><div><button type="button" onClick={() => shiftCalendar(-1)} aria-label="上个月"><AppIcon name="previous" /></button><button type="button" onClick={() => shiftCalendar(1)} aria-label="下个月"><AppIcon name="next" /></button></div></div>
           <div className="diary-calendar-grid">{["一", "二", "三", "四", "五", "六", "日"].map((weekday) => <span key={weekday} className="diary-calendar-weekday">{weekday}</span>)}{calendarDates.map((value, index) => value ? <button key={value} type="button" className={diaryDates.has(value) ? "has-diary" : ""} aria-label={`${value}${diaryDates.has(value) ? "，有日记" : ""}`} aria-pressed={date === value} onClick={() => setDate((current) => current === value ? "" : value)}>{Number(value.slice(-2))}</button> : <span key={`blank-${index}`} />)}</div>
@@ -168,7 +171,6 @@ export function DiaryBook() {
           <label>心情<select aria-label="心情" value={mood} onChange={(event) => setMood(event.target.value)}><option value="">全部心情</option>{moods.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
           <label>曲风<select aria-label="曲风" value={style} onChange={(event) => setStyle(event.target.value)}><option value="">全部曲风</option>{styles.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
         </div>
-        {(query || date || mood || style) && <button className="diary-clear-filters" type="button" onClick={() => { setQuery(""); setDate(""); setMood(""); setStyle(""); }}>清除筛选</button>}
       </section>
     </div>}
     {selectedEntry && <DiaryDialog entry={selectedEntry} onClose={() => setSelectedEntry(null)} onUpdate={updateEntry} />}
