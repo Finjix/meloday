@@ -1766,7 +1766,8 @@ textarea::placeholder { color: var(--muted-soft); }
 .community-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 16px; }
 .community-card {
   position: relative;
-  display: block;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   padding: 0;
   overflow: hidden;
@@ -1808,7 +1809,8 @@ textarea::placeholder { color: var(--muted-soft); }
 .community-copy { padding: 15px; border-top: 1px solid var(--line-soft); }
 .community-copy p { min-height: 0; margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.65; }
 .author-line { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
-.author-line time { margin-left: auto; text-align: right; }
+.author-line span + span { min-width: 0; overflow-wrap: anywhere; }
+.author-line time { flex: none; margin-left: auto; text-align: right; }
 
 .community-cover .community-open,
 .studio-preview-icon {
@@ -2174,6 +2176,13 @@ textarea::placeholder { color: var(--muted-soft); }
 }
 
 @media (max-width: 530px) {
+  .community-copy .author-line {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 6px;
+  }
+  .community-copy .avatar-mini { grid-row: span 2; }
+  .community-copy time { margin-left: 0; text-align: left; text-wrap: balance; }
   .home-heading h1 { font-size: clamp(26px, 6.6vw, 34px); }
   .studio-date { margin-inline-start: 8px; }
   .studio-desk { grid-template-columns: minmax(0, 1fr); }
@@ -2191,6 +2200,10 @@ textarea::placeholder { color: var(--muted-soft); }
 
   .studio-write-button { grid-column: 2; min-height: 44px; margin-top: 0; }
   .quick-music-actions { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 530px) and (max-height: 640px) {
+  .shared-diary-cover { max-height: 26dvh; }
 }
 
 @media (max-width: 380px) {
