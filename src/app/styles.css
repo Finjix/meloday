@@ -13,8 +13,6 @@
 
   /* ---- Brand core (unchanged hue) ---- */
   --brand: #355e4c;
-  --brand-deep: #19352d;
-  --brand-ink: #20332b;
   --brand-soft: #a9c0ad;
   --brand-wash: #e8eee4;
   --accent: #e9b994;
@@ -37,21 +35,17 @@
   /* ---- Lines ---- */
   --line: #dfe4d9;
   --line-soft: #eaeee5;
-  --line-strong: #c9d3c8;
 
   /* ---- Night zone surfaces ---- */
   --night-950: #0c1b16;
   --night-900: #12261f;
-  --night-800: #19352d;
   --night-700: #214538;
-  --night-600: #2c5747;
 
   /* ---- Night zone ink ---- */
   --night-ink: #f6f2e6;
   --night-ink-soft: #d6e2d3;
   --night-muted: #a8bfae;
   --night-line: rgba(214, 226, 211, 0.16);
-  --night-line-soft: rgba(214, 226, 211, 0.09);
 
   /* ---- Semantic ---- */
   --danger: #9c5f4b;
@@ -72,20 +66,10 @@
   --text-lg: 1.125rem;     /* 18px */
   --text-xl: 1.375rem;     /* 22px */
   --text-2xl: 1.75rem;     /* 28px */
-  --text-3xl: 2.25rem;     /* 36px */
-  --text-4xl: 3rem;        /* 48px */
 
   /* ---- Spacing (4px base) ---- */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
   --space-4: 1rem;
-  --space-5: 1.25rem;
   --space-6: 1.5rem;
-  --space-8: 2rem;
-  --space-10: 2.5rem;
-  --space-12: 3rem;
-  --space-16: 4rem;
 
   /* ---- Radius ---- */
   --radius-xs: 8px;
@@ -96,7 +80,6 @@
   --radius-pill: 999px;
 
   /* ---- Elevation: three real levels, each with a top light edge ---- */
-  --edge-light: inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --shadow-1:
     inset 0 1px 0 rgba(255, 255, 255, 0.85),
     0 1px 1px rgba(32, 51, 43, 0.05),
@@ -113,7 +96,6 @@
     0 8px 20px -8px rgba(32, 51, 43, 0.12);
 
   /* Night zone elevation: light comes from above, glow from the brand */
-  --night-edge: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   --night-shadow-1:
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 2px 6px rgba(4, 12, 9, 0.4);
@@ -121,7 +103,6 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     0 18px 44px -14px rgba(4, 12, 9, 0.7),
     0 4px 12px rgba(4, 12, 9, 0.35);
-  --night-glow: 0 0 0 1px rgba(233, 185, 148, 0.14), 0 12px 40px -8px rgba(233, 185, 148, 0.22);
 
   /* Inset field depth */
   --field-depth: inset 0 1px 2px rgba(32, 51, 43, 0.08), inset 0 0 0 1px rgba(32, 51, 43, 0.03);
@@ -485,10 +466,8 @@ svg { display: block; }
   box-shadow: var(--shadow-2);
 }
 
-.button-muted { background: var(--paper-deep); color: var(--muted); }
 .button-large { min-height: 48px; padding-inline: 24px; font-size: var(--text-base); }
 
-.small-link,
 .text-button {
   padding: 0;
   border: 0;
@@ -497,7 +476,6 @@ svg { display: block; }
   font-size: var(--text-xs);
   font-weight: 700;
 }
-.small-link:hover,
 .text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .danger { color: var(--danger); }
@@ -599,10 +577,7 @@ svg { display: block; }
     linear-gradient(135deg, #eef3ea, #d5e2d3);
 }
 .cover-placeholder { display: grid; place-items: center; width: 100%; height: 100%; color: var(--brand); }
-.cover-placeholder svg,
-.cover-glyph svg { width: clamp(25px, 8vw, 60px); height: auto; color: var(--brand); }
-.cover-glyph { display: grid; place-items: center; width: 100%; height: 100%; color: var(--brand); }
-.diary-list-cover .cover-glyph svg { width: 28px; }
+.cover-placeholder svg { width: clamp(25px, 8vw, 60px); height: auto; color: var(--brand); }
 
 /* ==========================================================================
    Motion preferences

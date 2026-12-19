@@ -26,7 +26,3 @@ export function enforceRateLimit(scope: string, subject: string, { limit, window
   }
   current.count += 1;
 }
-
-export function resetRateLimitsForTests(): void {
-  buckets.clear();
-}

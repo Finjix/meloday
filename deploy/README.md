@@ -38,7 +38,7 @@ TOKENHUB_MUSIC_MODEL=minimax-music-v3.0
 TOKENHUB_IMAGE_MODEL=seedream-image-v5.0-flash
 ```
 
-Run `npm run db:migrate` once before starting. Bind the Node process to `127.0.0.1:3000` with systemd. In the Nginx example, replace `diary.example.com` with the public hostname and provision its TLS certificate and private key before reloading. Port 80 redirects page visits and rejects writes. Provider downloads use HTTPS on the default port with response type and size checks. Example unit and reverse-proxy files are in [meloday.service.example](./meloday.service.example) and [nginx.conf.example](./nginx.conf.example).
+Run `npm run db:migrate` once before starting. Use systemd to run the Node process on `127.0.0.1:3000` behind Nginx. Configure TLS for the public hostname, redirect HTTP page visits to HTTPS and reject writes over plain HTTP. Provider downloads use HTTPS on the default port with response type and size checks.
 
 Schedule `npm run cleanup` daily. Back up SQLite using its backup-aware command while the service is running, then copy the media directory alongside it:
 

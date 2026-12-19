@@ -6,33 +6,6 @@
    ========================================================================== */
 
 /* ==========================================================================
-   Night zone — shared surface
-   ========================================================================== */
-
-.night-surface {
-  position: relative;
-  overflow: hidden;
-  color: var(--night-ink);
-  background:
-    radial-gradient(120% 90% at 100% 0%, rgba(233, 185, 148, 0.2), transparent 58%),
-    radial-gradient(90% 80% at 0% 100%, rgba(53, 94, 76, 0.5), transparent 62%),
-    linear-gradient(155deg, var(--night-700), var(--night-900) 62%, var(--night-950));
-  box-shadow: var(--night-shadow-2);
-}
-
-/* Fine grain so the dark surface reads as material, not a flat fill */
-.night-surface::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.5;
-  mix-blend-mode: overlay;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
-  background-size: 3px 3px;
-}
-
-/* ==========================================================================
    Home — hero (night zone)
    ========================================================================== */
 
@@ -464,14 +437,9 @@
    The page can scroll when the rows exceed the space above the navigation. */
 .home-writing { display: grid; grid-template-rows: auto minmax(min-content, 1fr) auto; gap: 12px; flex: 1 1 auto; min-height: 0; margin-top: 0; }
 .home-writing--enter { animation: rise-in var(--dur-slow) var(--ease-out) both; }
-.home-writing--exit { pointer-events: none; animation: fade-out 180ms ease-in both; }
 @keyframes rise-in {
   from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }
-}
-@keyframes fade-out {
-  from { opacity: 1; }
-  to { opacity: 0; }
 }
 
 /* ---- Companion bubble ---- */
@@ -526,7 +494,6 @@
   box-shadow: var(--shadow-1);
 }
 .agent-bubble-content { position: relative; z-index: 1; display: flex; align-items: center; min-height: 32px; }
-.agent-panel > .small-link { flex: 0 0 auto; align-self: flex-start; margin-top: 8px; white-space: nowrap; }
 .agent-message {
   max-width: none;
   margin: 0;
@@ -1254,8 +1221,6 @@ textarea::placeholder { color: var(--muted-soft); }
   letter-spacing: -0.01em;
 }
 .shared-diary-summary { margin: 0 0 18px; color: var(--muted); font-size: var(--text-base); line-height: 1.85; }
-.shared-diary-body { padding-top: 16px; border-top: 1px solid var(--line-soft); }
-.shared-diary-body p { margin: 0 0 12px; font-family: var(--font-display); font-size: var(--text-md); line-height: 1.95; white-space: pre-wrap; }
 .shared-diary-status {
   display: grid;
   place-items: center;
@@ -1625,7 +1590,6 @@ textarea::placeholder { color: var(--muted-soft); }
   .diary-list-card { grid-template-columns: 70px minmax(0, 1fr) 20px; }
 }
 .diary-published { color: var(--brand); }
-.diary-list-share { padding: 0; border: 0; background: transparent; color: var(--brand); font-size: var(--text-xs); font-weight: 700; }
 
 /* ---- Generation tasks panel ---- */
 
@@ -1665,8 +1629,7 @@ textarea::placeholder { color: var(--muted-soft); }
 .detail-actions-top .button { min-height: 40px; padding-inline: 13px; border-radius: var(--radius-xs); font-size: var(--text-sm); }
 .detail-actions-top .button:first-child { margin-right: auto; }
 .detail-actions-top .detail-delete-button { width: 42px; padding: 0; }
-.detail-delete-button svg,
-.diary-list-delete svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.detail-delete-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 
 .saved-card {
   display: grid;
@@ -2246,7 +2209,6 @@ textarea::placeholder { color: var(--muted-soft); }
   .mine-page .settings-card .upload-link,
   .diary-calendar-heading button,
   .diary-track-list button,
-  .generation-topbar,
   .generation-card-meta .button,
   .detail-actions-top .button,
   .confirm-dialog-actions .button { min-height: 44px; }

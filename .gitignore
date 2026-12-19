@@ -29,3 +29,6 @@ public/brand/A_single_vinyl_record_viewed_f_*.png
 public/brand/Abstract_*.png
 public/brand/Minimal_*.png
 public/brand/Top_down_view_of_a_minimalist__*.png
+
+# macOS Finder metadata
+.DS_Store

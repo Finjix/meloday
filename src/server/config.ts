@@ -49,10 +49,6 @@ export function assertProviderConfiguration(): void {
   }
 }
 
-export function nowIso(): string {
-  return new Date().toISOString();
-}
-
 export function expiresAtIso(hours = config.sessionTtlHours): string {
   return new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
 }
