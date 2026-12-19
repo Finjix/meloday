@@ -2,7 +2,7 @@
 
 ## Cloudflare
 
-Connect the GitHub repository and its `main` branch to a Worker named `meloday`. Set the root directory to the repository root, the build command to `npm run cf:build`, and the deploy command to `npm run cf:deploy`. Use Node.js 24 for builds. Wrangler creates the SQLite-backed Durable Object on the first deployment. The Worker runs the existing application routes, stores media with its SQLite records, schedules generation with Durable Object alarms, and cleans up transient data once per day.
+Connect the GitHub repository and its `main` branch to a Worker named `meloday`. Set the root directory to the repository root, the build command to `npm run cf:build`, and the deploy command to `npm run cf:deploy`. Use the Node.js version pinned in `.node-version` for builds. Wrangler creates the SQLite-backed Durable Object on the first deployment. The Worker runs the existing application routes, stores media with its SQLite records, schedules generation with Durable Object alarms, and cleans up transient data once per day.
 
 Set `TOKENHUB_API_KEY` as a Worker runtime secret. Configure the existing provider model settings and `TOKENHUB_ALLOWED_DOWNLOAD_HOSTS` to match the provider configuration on the original server. You can set those runtime variables in the Worker settings. Wrangler preserves them on subsequent deploys. Keep the API key in the secret store.
 
