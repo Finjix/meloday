@@ -53,10 +53,5 @@
     "satori": {
       "fflate@0.7.3": "0.7.5"
     }
-  },
-  "packageManager": "npm@11.21.3",
-  "engines": {
-    "node": "26.x",
-    "npm": "11.x"
   }
 }
